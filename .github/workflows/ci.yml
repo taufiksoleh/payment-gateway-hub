@@ -85,3 +85,66 @@ jobs:
         uses: golangci/golangci-lint-action@v8
         with:
           version: v2.5.0 # keep in sync with the version used locally
+
+  sdks:
+    name: SDKs and plugins
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Each SDK runs its unit tests, the shared webhook signature vectors, and
+    # the test-mode flow against a real hub started here (in-memory storage).
+    env:
+      HUB_URL: http://127.0.0.1:18080
+      HUB_ADMIN_TOKEN: ci-admin-token
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Start a hub
+        run: |
+          go build -o "$RUNNER_TEMP/hub" ./cmd/hub
+          ENCRYPTION_KEY="$(openssl rand -base64 32)" ADMIN_TOKEN="$HUB_ADMIN_TOKEN" \
+            HTTP_ADDR=127.0.0.1:18080 METRICS_ADDR=off PUBLIC_URL="$HUB_URL" RATE_LIMIT_ADMIN_PER_MIN=0 \
+            "$RUNNER_TEMP/hub" > "$RUNNER_TEMP/hub.log" 2>&1 &
+          for _ in $(seq 30); do curl -sf "$HUB_URL/healthz" && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/hub.log"; exit 1
+
+      - name: Go SDK
+        working-directory: sdk/go
+        run: go vet ./... && go test -race -count=1 ./...
+
+      - name: Node.js SDK
+        working-directory: sdk/node
+        run: node --test
+
+      - name: Python SDK
+        working-directory: sdk/python
+        run: python -m unittest discover -s tests -v
+
+      # PHP 8.3 and Composer come with the runner image.
+      - name: PHP SDK
+        run: php -v && php sdk/php/tests/run.php
+
+      - name: WooCommerce plugin
+        run: |
+          diff -r sdk/php/src plugins/woocommerce/payment-gateway-hub/includes/sdk || { echo "run: make plugin-sdk"; exit 1; }
+          find plugins/woocommerce -name '*.php' -print0 | xargs -0 -n1 php -l > /dev/null
+          php plugins/woocommerce/tests/run.php
+
+      - name: Laravel package
+        working-directory: plugins/laravel
+        run: composer install --no-interaction --no-progress && vendor/bin/phpunit
+
+      - name: Hub log
+        if: failure()
+        run: cat "$RUNNER_TEMP/hub.log"

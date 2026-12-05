@@ -39,6 +39,7 @@ merchant's own vendor account.
 - Settlement reconciliation: import each vendor's settlement report, match it to payments, and list what was paid but never settled, settled but unknown, or settled for the wrong amount. CSV exports for accounting
 - Test mode: a built-in `test` provider that needs no vendor account. Simulate paid, failed, expired and cancelled payments, vendor outages and declines, with real webhooks
 - Web console at `/console/` for merchants' teams (owner, developer, finance and viewer roles) and the hub's operators: payments, refunds, webhooks, gateways, keys, routing, reconciliation, links, fees, audit log and customer data, with two-factor sign-in
+- SDKs for PHP, Node.js, Go and Python, a WooCommerce payment gateway and a Laravel package ([sdk](sdk), [plugins](plugins))
 - Prometheus metrics on a separate port: HTTP, providers, payments, webhook delivery and backlog, rate limits
 - Plain Go: standard library router, `database/sql`, `log/slog`, `html/template`. Few dependencies: pgx, the Prometheus client, go-redis and a QR encoder
 
@@ -782,6 +783,8 @@ dev/                     local testing tools, not part of the product
   webhooksink/           fake merchant webhook endpoint
   demo/                  end-to-end demo and smoke test
 docs/                    architecture and how-to guides
+sdk/                     API clients: PHP, Node.js, Go, Python (see sdk/README.md)
+plugins/                 WooCommerce gateway and Laravel package
 ```
 
 Further reading:
@@ -789,6 +792,8 @@ Further reading:
 - [docs/providers](docs/providers/README.md): setting up Midtrans, Xendit and DOKU
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): layers, the dependency rule, SOLID in this codebase, and request flows
 - [docs/ADDING_A_GATEWAY.md](docs/ADDING_A_GATEWAY.md): a step-by-step guide to adding a vendor by hand
+- [sdk/README.md](sdk/README.md): client libraries and webhook verification in PHP, Node.js, Go and Python
+- [plugins/README.md](plugins/README.md): WooCommerce and Laravel
 - [docs/ROADMAP.md](docs/ROADMAP.md): planned work, ordered by the merchant problem each step solves
 
 ## Development

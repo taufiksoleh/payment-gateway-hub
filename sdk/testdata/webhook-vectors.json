@@ -1,0 +1,18 @@
+{
+  "comment": "Shared by every SDK's tests and checked against the hub's signer by internal/notify. Times are Unix seconds.",
+  "secret": "whsec_test_secret",
+  "body": "{\"id\":\"evt_1\",\"type\":\"payment.paid\"}",
+  "timestamp": 1700000000,
+  "header": "t=1700000000,v1=2a0ac80e9f469abae292896a8db578017d5c99d88edcf4df05e738ff1c31da8b",
+  "tolerance_seconds": 300,
+  "cases": [
+    { "name": "valid", "header": "t=1700000000,v1=2a0ac80e9f469abae292896a8db578017d5c99d88edcf4df05e738ff1c31da8b", "now": 1700000100, "valid": true },
+    { "name": "valid with a second v1 from a rotated secret", "header": "t=1700000000,v1=00,v1=2a0ac80e9f469abae292896a8db578017d5c99d88edcf4df05e738ff1c31da8b", "now": 1700000000, "valid": true },
+    { "name": "tampered body signature", "header": "t=1700000000,v1=3a0ac80e9f469abae292896a8db578017d5c99d88edcf4df05e738ff1c31da8b", "now": 1700000000, "valid": false },
+    { "name": "too old", "header": "t=1700000000,v1=2a0ac80e9f469abae292896a8db578017d5c99d88edcf4df05e738ff1c31da8b", "now": 1700000301, "valid": false },
+    { "name": "from the future", "header": "t=1700000000,v1=2a0ac80e9f469abae292896a8db578017d5c99d88edcf4df05e738ff1c31da8b", "now": 1699999699, "valid": false },
+    { "name": "no timestamp", "header": "v1=2a0ac80e9f469abae292896a8db578017d5c99d88edcf4df05e738ff1c31da8b", "now": 1700000000, "valid": false },
+    { "name": "no signature", "header": "t=1700000000", "now": 1700000000, "valid": false },
+    { "name": "empty", "header": "", "now": 1700000000, "valid": false }
+  ]
+}

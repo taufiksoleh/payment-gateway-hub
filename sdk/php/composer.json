@@ -1,0 +1,17 @@
+{
+    "name": "payment-gateway-hub/sdk",
+    "description": "PHP client for Payment Gateway Hub: payments across Midtrans, Xendit and DOKU, and webhook signature verification",
+    "type": "library",
+    "license": "MIT",
+    "require": {
+        "php": ">=8.1",
+        "ext-curl": "*",
+        "ext-json": "*"
+    },
+    "autoload": {
+        "psr-4": { "PaymentGatewayHub\\": "src/" }
+    },
+    "scripts": {
+        "test": "php tests/run.php"
+    }
+}
