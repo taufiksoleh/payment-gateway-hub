@@ -37,3 +37,7 @@ func TestFeeContract(t *testing.T) {
 	payments := memory.NewPaymentRepo(nil)
 	storagetest.RunFeeContract(t, memory.NewFeeRepo(), payments, memory.NewSettlementRepo(payments), "mch_a", "f_")
 }
+
+func TestSavedMethodContract(t *testing.T) {
+	storagetest.RunSavedMethodContract(t, memory.NewSavedMethodRepo(), memory.NewPaymentRepo(nil), "mch_a", "sm_")
+}

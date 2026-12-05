@@ -110,15 +110,19 @@ func (h *handlers) deleteGateway(w http.ResponseWriter, r *http.Request) {
 }
 
 type settingsResponse struct {
-	RequireIdempotencyKey bool `json:"require_idempotency_key"`
+	RequireIdempotencyKey bool   `json:"require_idempotency_key"`
+	BrandColor            string `json:"brand_color"`
+	LogoURL               string `json:"logo_url"`
 }
 
 type updateSettingsRequest struct {
-	RequireIdempotencyKey *bool `json:"require_idempotency_key"`
+	RequireIdempotencyKey *bool   `json:"require_idempotency_key"`
+	BrandColor            *string `json:"brand_color"`
+	LogoURL               *string `json:"logo_url"`
 }
 
 func toSettingsResponse(m *domain.Merchant) settingsResponse {
-	return settingsResponse{RequireIdempotencyKey: m.RequireIdempotencyKey}
+	return settingsResponse{RequireIdempotencyKey: m.RequireIdempotencyKey, BrandColor: m.BrandColor, LogoURL: m.LogoURL}
 }
 
 // GET /v1/settings
@@ -134,7 +138,7 @@ func (h *handlers) updateSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m, err := h.merchants.UpdateSettings(r.Context(), merchantFrom(r.Context()).ID,
-		usecase.MerchantSettings{RequireIdempotencyKey: req.RequireIdempotencyKey})
+		usecase.MerchantSettings{RequireIdempotencyKey: req.RequireIdempotencyKey, BrandColor: req.BrandColor, LogoURL: req.LogoURL})
 	if err != nil {
 		writeError(w, r, err)
 		return

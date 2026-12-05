@@ -24,6 +24,8 @@ type createPaymentRequest struct {
 	Customer    *dto.Customer `json:"customer"`
 	ExpiresAt   *time.Time    `json:"expires_at"`
 	ReturnURL   string        `json:"return_url"`
+	SaveMethod  bool          `json:"save_payment_method"`
+	CustomerRef string        `json:"customer_ref"`
 }
 
 func (req createPaymentRequest) toInput() usecase.CreatePaymentInput {
@@ -36,6 +38,8 @@ func (req createPaymentRequest) toInput() usecase.CreatePaymentInput {
 		Currency:    req.Currency,
 		Description: req.Description,
 		ReturnURL:   req.ReturnURL,
+		SaveMethod:  req.SaveMethod,
+		CustomerRef: req.CustomerRef,
 	}
 	if req.Customer != nil {
 		in.Customer = domain.Customer(*req.Customer)

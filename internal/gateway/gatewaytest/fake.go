@@ -22,6 +22,7 @@ type Fake struct {
 	Action    *domain.PaymentAction
 	StatusRes *gateway.StatusResult
 	RefundErr error
+	ChargeErr error
 	// RefundLostErr, if set, makes Refund carry out the refund but return
 	// this error, as when the provider's answer is lost on the way back.
 	RefundLostErr error
@@ -35,6 +36,7 @@ type Fake struct {
 	mu      sync.Mutex
 	Creates []gateway.CreatePaymentRequest
 	Refunds []gateway.RefundRequest
+	Charges []gateway.ChargeRequest
 }
 
 // New returns a Fake for the given provider name.
@@ -42,6 +44,7 @@ func New(name domain.Provider) *Fake { return &Fake{Name: name} }
 
 var _ gateway.Gateway = (*Fake)(nil)
 var _ gateway.Refunder = (*Fake)(nil)
+var _ gateway.Charger = (*Fake)(nil)
 
 func (f *Fake) Provider() domain.Provider { return f.Name }
 
@@ -63,11 +66,26 @@ func (f *Fake) CreatePayment(_ context.Context, _ domain.GatewayCredential, req 
 	if f.Action != nil {
 		action = *f.Action
 	}
-	return &gateway.CreatePaymentResult{
+	res := &gateway.CreatePaymentResult{
 		ProviderRef: "fake-" + req.PaymentID,
 		Status:      domain.StatusPending,
 		Action:      action,
-	}, nil
+	}
+	if req.SaveMethod {
+		res.MethodToken = "fake-pm-" + req.PaymentID
+	}
+	return res, nil
+}
+
+// Charge succeeds at once, as merchant-initiated wallet charges usually do.
+func (f *Fake) Charge(_ context.Context, _ domain.GatewayCredential, req gateway.ChargeRequest) (*gateway.CreatePaymentResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Charges = append(f.Charges, req)
+	if f.ChargeErr != nil {
+		return nil, f.ChargeErr
+	}
+	return &gateway.CreatePaymentResult{ProviderRef: "fake-charge-" + req.PaymentID, Status: domain.StatusPaid}, nil
 }
 
 func (f *Fake) GetStatus(_ context.Context, _ domain.GatewayCredential, ref gateway.PaymentRef) (*gateway.StatusResult, error) {

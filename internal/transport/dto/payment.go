@@ -28,6 +28,8 @@ type Payment struct {
 	Customer         *Customer         `json:"customer,omitempty"`
 	// EstimatedFee is the provider fee the merchant's fee schedule predicts.
 	EstimatedFee *int64 `json:"estimated_fee,omitempty"`
+	// SavedMethodID is the saved payment method this payment saved or charged.
+	SavedMethodID string `json:"saved_method_id,omitempty"`
 	// LinkID is the payment link the customer paid through.
 	LinkID string `json:"link_id,omitempty"`
 	// StatusURL is the customer's status page. API responses only: send it
@@ -78,6 +80,7 @@ func FromPayment(p domain.Payment) Payment {
 		FailureReason:  p.FailureReason,
 		Description:    p.Description,
 		LinkID:         p.LinkID,
+		SavedMethodID:  p.SavedMethodID,
 		EstimatedFee:   p.EstimatedFee,
 		Action:         Action(p.Action),
 		PaidAt:         p.PaidAt,

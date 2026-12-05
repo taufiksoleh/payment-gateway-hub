@@ -120,6 +120,8 @@ func (s *LinkService) Deactivate(ctx context.Context, merchantID, linkID string)
 type Checkout struct {
 	Link         *domain.PaymentLink
 	MerchantName string
+	BrandColor   string
+	LogoURL      string
 	Status       domain.LinkStatus
 	// Pending is a single-use link's unpaid payment, whose instructions the
 	// customer should follow instead of starting another one.
@@ -138,7 +140,7 @@ func (s *LinkService) Checkout(ctx context.Context, linkID string) (*Checkout, e
 	if err != nil {
 		return nil, err
 	}
-	c := &Checkout{Link: l, MerchantName: m.Name, Status: l.Status(s.now())}
+	c := &Checkout{Link: l, MerchantName: m.Name, BrandColor: m.BrandColor, LogoURL: m.LogoURL, Status: l.Status(s.now())}
 	if l.SuggestCheapest && l.Amount > 0 {
 		if c.Suggested, err = s.cheapestChannel(ctx, l); err != nil {
 			return nil, err

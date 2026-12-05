@@ -10,14 +10,32 @@ import (
 )
 
 // Gateway wraps an adapter to record provider calls and webhooks. The result
-// implements gateway.Refunder exactly when g does, so the use case's refund
-// support check is unaffected.
+// implements gateway.Refunder and gateway.Charger exactly when g does, so the
+// use cases' support checks are unaffected.
 func (m *Metrics) Gateway(g gateway.Gateway) gateway.Gateway {
 	ig := &instrumentedGateway{next: g, m: m}
-	if r, ok := g.(gateway.Refunder); ok {
-		return &instrumentedRefunder{instrumentedGateway: ig, refunder: r}
+	r, refunds := g.(gateway.Refunder)
+	c, charges := g.(gateway.Charger)
+	switch {
+	case refunds && charges:
+		return &struct {
+			*instrumentedGateway
+			*refundOp
+			*chargeOp
+		}{ig, &refundOp{ig, r}, &chargeOp{ig, c}}
+	case refunds:
+		return &struct {
+			*instrumentedGateway
+			*refundOp
+		}{ig, &refundOp{ig, r}}
+	case charges:
+		return &struct {
+			*instrumentedGateway
+			*chargeOp
+		}{ig, &chargeOp{ig, c}}
+	default:
+		return ig
 	}
-	return ig
 }
 
 type instrumentedGateway struct {
@@ -59,15 +77,29 @@ func (g *instrumentedGateway) observe(op string, start time.Time) {
 	g.m.providerDuration.WithLabelValues(string(g.next.Provider()), op).Observe(time.Since(start).Seconds())
 }
 
-type instrumentedRefunder struct {
-	*instrumentedGateway
+// refundOp and chargeOp record the optional operations; embedding them
+// adds the method to the wrapper only when the adapter has it.
+type refundOp struct {
+	g        *instrumentedGateway
 	refunder gateway.Refunder
 }
 
-func (g *instrumentedRefunder) Refund(ctx context.Context, cred domain.GatewayCredential, req gateway.RefundRequest) (*gateway.RefundResult, error) {
-	defer g.observe("refund", time.Now())
-	res, err := g.refunder.Refund(ctx, cred, req)
-	g.count("refund", err)
+func (o *refundOp) Refund(ctx context.Context, cred domain.GatewayCredential, req gateway.RefundRequest) (*gateway.RefundResult, error) {
+	defer o.g.observe("refund", time.Now())
+	res, err := o.refunder.Refund(ctx, cred, req)
+	o.g.count("refund", err)
+	return res, err
+}
+
+type chargeOp struct {
+	g       *instrumentedGateway
+	charger gateway.Charger
+}
+
+func (o *chargeOp) Charge(ctx context.Context, cred domain.GatewayCredential, req gateway.ChargeRequest) (*gateway.CreatePaymentResult, error) {
+	defer o.g.observe("charge", time.Now())
+	res, err := o.charger.Charge(ctx, cred, req)
+	o.g.count("charge", err)
 	return res, err
 }
 

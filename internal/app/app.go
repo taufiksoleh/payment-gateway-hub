@@ -83,15 +83,16 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	health := circuit.New[usecase.ProviderKey](cfg.ProviderFailureThreshold, cfg.ProviderCooldown)
 	m.WatchProviderHealth(health, time.Now)
 	a.payments = usecase.NewPaymentService(usecase.PaymentServiceDeps{
-		Payments:  m.Payments(repos.payments),
-		Claims:    repos.orderClaims,
-		Creds:     repos.creds,
-		Gateways:  gateways,
-		Routing:   repos.routing,
-		Health:    health,
-		Fees:      repos.fees,
-		PublicURL: cfg.PublicURL,
-		Logger:    log,
+		Payments:     m.Payments(repos.payments),
+		Claims:       repos.orderClaims,
+		Creds:        repos.creds,
+		Gateways:     gateways,
+		Routing:      repos.routing,
+		Health:       health,
+		Fees:         repos.fees,
+		SavedMethods: repos.savedMethods,
+		PublicURL:    cfg.PublicURL,
+		Logger:       log,
 	})
 
 	router := httpapi.NewRouter(httpapi.Deps{
@@ -138,18 +139,19 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 }
 
 type repositories struct {
-	payments    usecase.PaymentRepository
-	orderClaims usecase.OrderClaims
-	routing     usecase.RoutingRepository
-	settlements usecase.SettlementRepository
-	links       usecase.LinkRepository
-	fees        usecase.FeeRepository
-	merchants   usecase.MerchantRepository
-	apiKeys     usecase.APIKeyRepository
-	creds       usecase.CredentialRepository
-	webhooks    usecase.WebhookRepository
-	outbox      outbox.Store
-	idempotency idempotency.Store
+	payments     usecase.PaymentRepository
+	orderClaims  usecase.OrderClaims
+	routing      usecase.RoutingRepository
+	settlements  usecase.SettlementRepository
+	links        usecase.LinkRepository
+	fees         usecase.FeeRepository
+	savedMethods usecase.SavedMethodRepository
+	merchants    usecase.MerchantRepository
+	apiKeys      usecase.APIKeyRepository
+	creds        usecase.CredentialRepository
+	webhooks     usecase.WebhookRepository
+	outbox       outbox.Store
+	idempotency  idempotency.Store
 }
 
 func (a *App) openStorage(ctx context.Context) (*repositories, error) {
@@ -158,18 +160,19 @@ func (a *App) openStorage(ctx context.Context) (*repositories, error) {
 		ob := memory.NewOutbox(notify.EncodeEvent)
 		payments := memory.NewPaymentRepo(ob)
 		return &repositories{
-			payments:    payments,
-			settlements: memory.NewSettlementRepo(payments),
-			links:       memory.NewLinkRepo(payments),
-			fees:        memory.NewFeeRepo(),
-			orderClaims: memory.NewOrderClaims(),
-			routing:     memory.NewRoutingRepo(),
-			merchants:   memory.NewMerchantRepo(),
-			apiKeys:     memory.NewAPIKeyRepo(),
-			creds:       memory.NewCredentialRepo(),
-			webhooks:    ob,
-			outbox:      ob,
-			idempotency: memory.NewIdempotencyStore(),
+			payments:     payments,
+			settlements:  memory.NewSettlementRepo(payments),
+			links:        memory.NewLinkRepo(payments),
+			fees:         memory.NewFeeRepo(),
+			savedMethods: memory.NewSavedMethodRepo(),
+			orderClaims:  memory.NewOrderClaims(),
+			routing:      memory.NewRoutingRepo(),
+			merchants:    memory.NewMerchantRepo(),
+			apiKeys:      memory.NewAPIKeyRepo(),
+			creds:        memory.NewCredentialRepo(),
+			webhooks:     ob,
+			outbox:       ob,
+			idempotency:  memory.NewIdempotencyStore(),
 		}, nil
 	}
 
@@ -192,18 +195,19 @@ func (a *App) openStorage(ctx context.Context) (*repositories, error) {
 
 	ob := postgres.NewOutboxStore(db)
 	return &repositories{
-		payments:    postgres.NewPaymentRepo(db, notify.EncodeEvent),
-		orderClaims: postgres.NewOrderClaims(db),
-		routing:     postgres.NewRoutingRepo(db),
-		settlements: postgres.NewSettlementRepo(db),
-		links:       postgres.NewLinkRepo(db),
-		fees:        postgres.NewFeeRepo(db),
-		merchants:   postgres.NewMerchantRepo(db),
-		apiKeys:     postgres.NewAPIKeyRepo(db),
-		creds:       postgres.NewCredentialRepo(db, cipher),
-		webhooks:    ob,
-		outbox:      ob,
-		idempotency: postgres.NewIdempotencyStore(db),
+		payments:     postgres.NewPaymentRepo(db, notify.EncodeEvent),
+		orderClaims:  postgres.NewOrderClaims(db),
+		routing:      postgres.NewRoutingRepo(db),
+		settlements:  postgres.NewSettlementRepo(db),
+		links:        postgres.NewLinkRepo(db),
+		fees:         postgres.NewFeeRepo(db),
+		savedMethods: postgres.NewSavedMethodRepo(db),
+		merchants:    postgres.NewMerchantRepo(db),
+		apiKeys:      postgres.NewAPIKeyRepo(db),
+		creds:        postgres.NewCredentialRepo(db, cipher),
+		webhooks:     ob,
+		outbox:       ob,
+		idempotency:  postgres.NewIdempotencyStore(db),
 	}, nil
 }
 

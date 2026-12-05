@@ -29,8 +29,10 @@ button, .button { display:block; width:100%; text-align:center; padding:12px; bo
 img.qr { display:block; width:240px; height:240px; margin:8px auto 12px; image-rendering:pixelated; background:#fff; padding:8px; border-radius:8px; }
 dl { margin:12px 0 0; } dt { color:var(--muted); font-size:14px; } dd { margin:0 0 8px; }
 footer { text-align:center; margin-top:16px; }
+img.logo { display:block; max-height:48px; max-width:160px; margin:0 0 12px; }
 .badge { margin-left:auto; font-size:12px; font-weight:600; color:var(--ok); border:1px solid var(--ok); border-radius:999px; padding:1px 8px; }
 </style>
+{{with .Brand.Accent}}<style>:root { --accent: {{.}}; }</style>{{end}}
 </head>
 <body><main>{{end}}
 {{define "foot"}}<footer class="muted">Payment Gateway Hub</footer></main></body></html>{{end}}

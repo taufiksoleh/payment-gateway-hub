@@ -189,6 +189,14 @@ func TestRepositories(t *testing.T) {
 		storagetest.RunPendingRefundsContract(t, payments, m.ID, "pay_rfd_"+suffix+"_")
 	})
 
+	t.Run("saved method contract", func(t *testing.T) {
+		mm, _ := domain.NewMerchant("mch_spm_"+suffix, "Saved", "", "whsec", now)
+		if err := merchants.Create(ctx, mm); err != nil {
+			t.Fatal(err)
+		}
+		storagetest.RunSavedMethodContract(t, postgres.NewSavedMethodRepo(db), payments, mm.ID, "spm_"+strings.ReplaceAll(suffix, ".", "")+"_")
+	})
+
 	t.Run("fee contract", func(t *testing.T) {
 		mm, _ := domain.NewMerchant("mch_fee_"+suffix, "Fees", "", "whsec", now)
 		if err := merchants.Create(ctx, mm); err != nil {
@@ -239,12 +247,13 @@ func TestRepositories(t *testing.T) {
 	t.Run("merchant update", func(t *testing.T) {
 		mm := *m
 		mm.RequireIdempotencyKey = true
+		mm.BrandColor, mm.LogoURL = "#0f62fe", "https://toko.example/logo.png"
 		mm.UpdatedAt = now.Add(time.Minute)
 		if err := merchants.Update(ctx, &mm); err != nil {
 			t.Fatal(err)
 		}
 		got, err := merchants.FindByID(ctx, m.ID)
-		if err != nil || !got.RequireIdempotencyKey || !got.UpdatedAt.Equal(mm.UpdatedAt) {
+		if err != nil || !got.RequireIdempotencyKey || !got.UpdatedAt.Equal(mm.UpdatedAt) || got.BrandColor != "#0f62fe" || got.LogoURL != mm.LogoURL {
 			t.Fatalf("got %+v, %v", got, err)
 		}
 		ghost := mm

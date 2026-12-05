@@ -49,6 +49,7 @@ func New(opts Options) *Gateway {
 var (
 	_ gateway.Gateway  = (*Gateway)(nil)
 	_ gateway.Refunder = (*Gateway)(nil)
+	_ gateway.Charger  = (*Gateway)(nil)
 )
 
 func (g *Gateway) Provider() domain.Provider { return domain.ProviderXendit }
@@ -66,12 +67,34 @@ func (g *Gateway) CreatePayment(ctx context.Context, cred domain.GatewayCredenti
 	if err := g.call(ctx, cred, http.MethodPost, "/payment_requests", req.PaymentID, body, &res); err != nil {
 		return nil, err
 	}
-	return &gateway.CreatePaymentResult{
+	out := &gateway.CreatePaymentResult{
 		ProviderRef:   res.ID,
 		Status:        mapStatus(res.Status),
 		FailureReason: failureReason(res.FailureCode),
 		Action:        res.action(),
 		ExpiresAt:     res.expiresAt(),
+	}
+	if req.SaveMethod {
+		out.MethodToken = res.PaymentMethod.ID
+	}
+	return out, nil
+}
+
+// Charge creates a payment request on a saved (MULTIPLE_USE) payment method.
+func (g *Gateway) Charge(ctx context.Context, cred domain.GatewayCredential, req gateway.ChargeRequest) (*gateway.CreatePaymentResult, error) {
+	body := paymentRequest{
+		ReferenceID: req.PaymentID, Amount: req.Amount, Currency: req.Currency, Country: "ID",
+		Description: req.Description, PaymentMethodID: req.MethodToken,
+	}
+	var res paymentRequestResponse
+	if err := g.call(ctx, cred, http.MethodPost, "/payment_requests", req.PaymentID, body, &res); err != nil {
+		return nil, err
+	}
+	return &gateway.CreatePaymentResult{
+		ProviderRef:   res.ID,
+		Status:        mapStatus(res.Status),
+		FailureReason: failureReason(res.FailureCode),
+		Action:        res.action(),
 	}, nil
 }
 

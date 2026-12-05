@@ -188,6 +188,17 @@ type FeeRepository interface {
 	Delete(ctx context.Context, merchantID string, p domain.Provider) error
 }
 
+// SavedMethodRepository stores customers' saved payment methods.
+type SavedMethodRepository interface {
+	Create(ctx context.Context, m *domain.SavedMethod) error
+	FindByID(ctx context.Context, id string) (*domain.SavedMethod, error)
+	// List returns methods ordered by (created_at, id) descending, all
+	// customers' when customerRef is empty.
+	List(ctx context.Context, merchantID, customerRef string, limit int, cursor string) ([]domain.SavedMethod, error)
+	// Revoke returns domain.ErrNotFound for another merchant's method.
+	Revoke(ctx context.Context, merchantID, id string, at time.Time) error
+}
+
 // RoutingRepository stores each merchant's routing rules.
 type RoutingRepository interface {
 	// Find returns an empty Routing when the merchant has saved none.

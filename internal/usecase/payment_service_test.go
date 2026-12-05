@@ -105,14 +105,15 @@ func setupWithRepo(t *testing.T, newRepo func(*memory.Outbox) usecase.PaymentRep
 	fees := memory.NewFeeRepo()
 	clk := &clock{t: time.Now()}
 	payments := usecase.NewPaymentService(usecase.PaymentServiceDeps{
-		Payments: newRepo(ob),
-		Claims:   memory.NewOrderClaims(),
-		Creds:    credRepo,
-		Gateways: registry,
-		Routing:  routing,
-		Health:   circuit.New[usecase.ProviderKey](failureThreshold, time.Minute),
-		Fees:     fees,
-		Now:      clk.now,
+		Payments:     newRepo(ob),
+		Claims:       memory.NewOrderClaims(),
+		Creds:        credRepo,
+		Gateways:     registry,
+		Routing:      routing,
+		Health:       circuit.New[usecase.ProviderKey](failureThreshold, time.Minute),
+		Fees:         fees,
+		SavedMethods: memory.NewSavedMethodRepo(),
+		Now:          clk.now,
 	})
 	return &fixture{payments: payments, merchants: merchants, fees: usecase.NewFeeService(usecase.FeeServiceDeps{Fees: fees, Gateways: registry}), fake: fake, outbox: ob, merchant: reg.Merchant, clock: clk}
 }

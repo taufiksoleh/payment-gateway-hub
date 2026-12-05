@@ -33,7 +33,7 @@ These hold for every step and decide what we do *not* build.
 | 0 ✅ | "Can I trust this in production?" | Sandbox verification, failure reasons, refund reconciliation, Redis limiter | M |
 | 1 ✅ | "A gateway outage costs me sales" | Multi-provider failover, health tracking, routing rules | L |
 | 2 ✅ | "I can't tell where my money is" | Settlement import, automatic reconciliation, fee tracking, exports | L |
-| 3 ◐ | "My customers want to pay differently" | Payment links, hosted checkout, recurring payments | L |
+| 3 ✅ | "My customers want to pay differently" | Payment links, hosted checkout, recurring payments | L |
 | 4 ✅ | "Fees eat my margin" | Fee tables, cost-aware routing, QRIS zero-MDR routing | M |
 | 5 | "Integration takes too long" | OpenAPI spec, SDKs, e-commerce plugins, merchant dashboard | L |
 | 6 | "Am I compliant?" | PDP data retention and erasure, audit log, SNAP readiness, KMS | M |
@@ -175,7 +175,7 @@ each sees only its own transactions.
 - **Jobs:** import and matching run as background jobs, using the same lease
   pattern as the webhook dispatcher.
 
-## Phase 3: more ways to get paid ◐
+## Phase 3: more ways to get paid ✅
 
 Built in December 2026:
 
@@ -185,12 +185,12 @@ Built in December 2026:
 | Hosted checkout | `/pay/{id}`, server-rendered, no JavaScript |
 | Status pages for customers | `status_url` on every payment, with a QRIS code drawn by the hub |
 
-Still to do:
-- **Recurring payments:** each vendor tokenizes e-wallets and cards
-  differently, and their flows must be tried in real sandboxes before an
-  adapter is written.
-- **Per-merchant checkout branding:** pages show the merchant's name, but
-  no logo or colours yet.
+| Recurring payments | `save_payment_method` on create, then `/v1/payment-methods/{id}/charges`. Xendit implements it through reusable payment methods; other vendors refuse it with `unsupported` |
+| Checkout branding | `brand_color` and `logo_url` in `PATCH /v1/settings` |
+
+**Still to verify:** Xendit's reusable-method flow against a live sandbox.
+Midtrans GoPay tokenization and DOKU card tokens need adapters once their
+flows have been tried.
 
 The original plan follows.
 

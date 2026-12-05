@@ -57,15 +57,16 @@ func newTestServer(t *testing.T, opts ...func(*httpapi.Deps)) *testServer {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 
 	paymentSvc := usecase.NewPaymentService(usecase.PaymentServiceDeps{
-		Payments:  payments,
-		Claims:    memory.NewOrderClaims(),
-		Creds:     credRepo,
-		Gateways:  registry,
-		Routing:   routing,
-		Health:    circuit.New[usecase.ProviderKey](5, time.Minute),
-		Fees:      fees,
-		PublicURL: "https://pay.example.test",
-		Logger:    log,
+		Payments:     payments,
+		Claims:       memory.NewOrderClaims(),
+		Creds:        credRepo,
+		Gateways:     registry,
+		Routing:      routing,
+		Health:       circuit.New[usecase.ProviderKey](5, time.Minute),
+		Fees:         fees,
+		SavedMethods: memory.NewSavedMethodRepo(),
+		PublicURL:    "https://pay.example.test",
+		Logger:       log,
 	})
 
 	deps := httpapi.Deps{

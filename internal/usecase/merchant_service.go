@@ -116,6 +116,8 @@ func (s *MerchantService) DeleteCredential(ctx context.Context, merchantID strin
 // as they are.
 type MerchantSettings struct {
 	RequireIdempotencyKey *bool
+	BrandColor            *string // "" resets to the default
+	LogoURL               *string
 }
 
 func (s *MerchantService) UpdateSettings(ctx context.Context, merchantID string, in MerchantSettings) (*domain.Merchant, error) {
@@ -125,6 +127,15 @@ func (s *MerchantService) UpdateSettings(ctx context.Context, merchantID string,
 	}
 	if in.RequireIdempotencyKey != nil {
 		m.RequireIdempotencyKey = *in.RequireIdempotencyKey
+	}
+	if in.BrandColor != nil {
+		m.BrandColor = *in.BrandColor
+	}
+	if in.LogoURL != nil {
+		m.LogoURL = *in.LogoURL
+	}
+	if err := domain.ValidateBranding(m.BrandColor, m.LogoURL); err != nil {
+		return nil, err
 	}
 	m.UpdatedAt = s.now()
 	if err := s.merchants.Update(ctx, m); err != nil {

@@ -32,6 +32,22 @@ type Gateway interface {
 	ParseWebhook(ctx context.Context, cred domain.GatewayCredential, req WebhookRequest) (*WebhookEvent, error)
 }
 
+// Charger is implemented by adapters that can save a customer's payment
+// method (CreatePaymentRequest.SaveMethod) and charge it later without the
+// customer, for subscriptions and other recurring payments.
+type Charger interface {
+	Charge(ctx context.Context, cred domain.GatewayCredential, req ChargeRequest) (*CreatePaymentResult, error)
+}
+
+// ChargeRequest charges a saved payment method.
+type ChargeRequest struct {
+	PaymentID   string // the provider's order reference, as in CreatePaymentRequest
+	MethodToken string // from CreatePaymentResult.MethodToken
+	Amount      int64
+	Currency    string
+	Description string
+}
+
 // Refunder is implemented by adapters whose provider supports API refunds.
 type Refunder interface {
 	Refund(ctx context.Context, cred domain.GatewayCredential, req RefundRequest) (*RefundResult, error)
@@ -47,6 +63,12 @@ type CreatePaymentRequest struct {
 	Customer    domain.Customer
 	ExpiresAt   time.Time // zero: provider default
 	ReturnURL   string    // where hosted and e-wallet flows send the customer back
+
+	// SaveMethod asks the provider to keep the payment method for later
+	// charges (Charger adapters only); CustomerRef is the merchant's own id
+	// for the customer.
+	SaveMethod  bool
+	CustomerRef string
 }
 
 type CreatePaymentResult struct {
@@ -55,6 +77,9 @@ type CreatePaymentResult struct {
 	FailureReason string // one of the domain.Failure* reasons, when Status failed
 	Action        domain.PaymentAction
 	ExpiresAt     time.Time
+	// MethodToken is the provider's id for the saved payment method, when
+	// SaveMethod was requested.
+	MethodToken string
 }
 
 // PaymentRef carries both ids; each adapter uses the one its API needs.

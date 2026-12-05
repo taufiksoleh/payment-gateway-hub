@@ -2,6 +2,7 @@ package domain
 
 import (
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -16,6 +17,10 @@ type Merchant struct {
 	// Idempotency-Key header, so a client retry can never charge or refund
 	// twice.
 	RequireIdempotencyKey bool
+
+	// Checkout branding: a #rrggbb accent colour and an https logo URL.
+	BrandColor string
+	LogoURL    string
 
 	CreatedAt time.Time
 	UpdatedAt time.Time
@@ -55,4 +60,20 @@ type GatewayCredential struct {
 
 func (c GatewayCredential) Secret(key string) string {
 	return c.Secrets[key]
+}
+
+var hexColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+
+// ValidateBranding checks checkout branding; empty values mean the default.
+func ValidateBranding(color, logoURL string) error {
+	if color != "" && !hexColor.MatchString(color) {
+		return Invalid("brand_color", "must be a #rrggbb colour")
+	}
+	if logoURL != "" {
+		u, err := url.Parse(logoURL)
+		if err != nil || u.Scheme != "https" || u.Host == "" || len(logoURL) > 500 {
+			return Invalid("logo_url", "must be an https URL of at most 500 characters")
+		}
+	}
+	return nil
 }

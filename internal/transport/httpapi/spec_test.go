@@ -183,6 +183,9 @@ func TestSpec_SchemasMatchGoTypes(t *testing.T) {
 		"FeeSchedule":              feeScheduleResponse{},
 		"FeeReportRow":             feeReportRow{},
 		"FeeMismatch":              feeMismatchResponse{},
+		"SavedPaymentMethod":       savedMethodResponse{},
+		"SavedPaymentMethodList":   savedMethodListResponse{},
+		"ChargeRequest":            chargeRequest{},
 	}
 	for name, v := range types {
 		schema, ok := schemas[name].(node)

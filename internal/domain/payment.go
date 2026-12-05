@@ -114,6 +114,9 @@ type Payment struct {
 
 	// LinkID is the payment link the customer paid through, if any.
 	LinkID string
+	// SavedMethodID is the saved payment method this payment saved or
+	// charged, if any.
+	SavedMethodID string
 	// StatusToken opens the customer's status page; it is a secret like a
 	// password reset link. Empty for payments made before status pages.
 	StatusToken string

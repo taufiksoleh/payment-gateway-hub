@@ -168,3 +168,41 @@ func TestParseWebhook(t *testing.T) {
 		})
 	}
 }
+
+func TestSaveMethodAndCharge(t *testing.T) {
+	var bodies []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		bodies = append(bodies, body)
+		_, _ = io.WriteString(w, `{"id":"pr-9","status":"PENDING","payment_method":{"id":"pm-123","type":"EWALLET","reusability":"MULTIPLE_USE"}}`)
+	}))
+	defer srv.Close()
+	g := xendit.New(xendit.Options{BaseURL: srv.URL})
+
+	res, err := g.CreatePayment(context.Background(), cred, gateway.CreatePaymentRequest{
+		PaymentID: "pay_1", Amount: 99000, Currency: "IDR", Method: domain.MethodEWallet, Channel: domain.ChannelOVO,
+		Customer: domain.Customer{Name: "Sari", Phone: "+62812"}, SaveMethod: true, CustomerRef: "cust-42",
+	})
+	if err != nil || res.MethodToken != "pm-123" {
+		t.Fatalf("save: %+v, %v", res, err)
+	}
+	pm := bodies[0]["payment_method"].(map[string]any)
+	cust := bodies[0]["customer"].(map[string]any)
+	if pm["reusability"] != "MULTIPLE_USE" || cust["reference_id"] != "cust-42" || cust["type"] != "INDIVIDUAL" {
+		t.Fatalf("save request: %v", bodies[0])
+	}
+
+	if _, err := g.Charge(context.Background(), cred, gateway.ChargeRequest{PaymentID: "pay_2", MethodToken: "pm-123", Amount: 99000, Currency: "IDR"}); err != nil {
+		t.Fatal(err)
+	}
+	if bodies[1]["payment_method_id"] != "pm-123" || bodies[1]["payment_method"] != nil || bodies[1]["reference_id"] != "pay_2" {
+		t.Fatalf("charge request: %v", bodies[1])
+	}
+
+	if _, err := g.CreatePayment(context.Background(), cred, gateway.CreatePaymentRequest{
+		PaymentID: "pay_3", Amount: 1000, Method: domain.MethodQRIS, Channel: domain.ChannelQRIS, SaveMethod: true,
+	}); !errors.Is(err, domain.ErrUnsupported) {
+		t.Fatalf("saving QRIS: %v", err)
+	}
+}

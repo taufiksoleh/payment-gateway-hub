@@ -43,13 +43,27 @@ func TestHTTP_LabelsByRoutePattern(t *testing.T) {
 	}
 }
 
-func TestGateway_PreservesRefundSupport(t *testing.T) {
+func TestGateway_PreservesOptionalOperations(t *testing.T) {
 	m := New()
-	if _, ok := m.Gateway(gatewaytest.New("fake")).(gateway.Refunder); !ok {
+	full := m.Gateway(gatewaytest.New("fake"))
+	if _, ok := full.(gateway.Refunder); !ok {
 		t.Fatal("wrapping a refunding gateway hid Refund")
 	}
-	if _, ok := m.Gateway(gatewaytest.NoRefund{Gateway: gatewaytest.New("fake")}).(gateway.Refunder); ok {
+	if _, ok := full.(gateway.Charger); !ok {
+		t.Fatal("wrapping a charging gateway hid Charge")
+	}
+	bare := m.Gateway(gatewaytest.NoRefund{Gateway: gatewaytest.New("fake")})
+	if _, ok := bare.(gateway.Refunder); ok {
 		t.Fatal("wrapping a non-refunding gateway added Refund")
+	}
+	if _, ok := bare.(gateway.Charger); ok {
+		t.Fatal("wrapping a non-charging gateway added Charge")
+	}
+	if _, err := full.(gateway.Charger).Charge(context.Background(), domain.GatewayCredential{}, gateway.ChargeRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := testutil.ToFloat64(m.providerRequests.WithLabelValues("fake", "charge", "ok")); got != 1 {
+		t.Fatalf("charges counted = %v", got)
 	}
 }
 

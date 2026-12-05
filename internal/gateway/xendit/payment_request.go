@@ -1,6 +1,7 @@
 package xendit
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/taufiksoleh/payment-gateway-hub/internal/domain"
@@ -10,15 +11,31 @@ import (
 // Wire types for /payment_requests, limited to the fields the hub uses.
 
 type paymentRequest struct {
-	ReferenceID   string        `json:"reference_id"`
-	Amount        int64         `json:"amount"`
-	Currency      string        `json:"currency"`
-	Country       string        `json:"country"`
-	Description   string        `json:"description,omitempty"`
-	PaymentMethod paymentMethod `json:"payment_method"`
+	ReferenceID     string         `json:"reference_id"`
+	Amount          int64          `json:"amount"`
+	Currency        string         `json:"currency"`
+	Country         string         `json:"country"`
+	Description     string         `json:"description,omitempty"`
+	PaymentMethod   *paymentMethod `json:"payment_method,omitempty"`
+	PaymentMethodID string         `json:"payment_method_id,omitempty"` // charging a saved method
+	Customer        *customer      `json:"customer,omitempty"`
+}
+
+// customer is required for a MULTIPLE_USE payment method.
+type customer struct {
+	ReferenceID      string           `json:"reference_id"`
+	Type             string           `json:"type"`
+	IndividualDetail individualDetail `json:"individual_detail"`
+	Email            string           `json:"email,omitempty"`
+	MobileNumber     string           `json:"mobile_number,omitempty"`
+}
+
+type individualDetail struct {
+	GivenNames string `json:"given_names"`
 }
 
 type paymentMethod struct {
+	ID             string          `json:"id,omitempty"` // response only
 	Type           string          `json:"type"`
 	Reusability    string          `json:"reusability"`
 	ReferenceID    string          `json:"reference_id,omitempty"`
@@ -116,6 +133,21 @@ func buildPaymentRequest(req gateway.CreatePaymentRequest) (*paymentRequest, err
 		Reusability: "ONE_TIME_USE",
 		ReferenceID: req.PaymentID, // lets payment_method.* webhooks find the payment
 	}
+	var cust *customer
+	if req.SaveMethod {
+		if req.Method != domain.MethodEWallet {
+			return nil, fmt.Errorf("%w: xendit saves e-wallets only", domain.ErrUnsupported)
+		}
+		pm.Reusability = "MULTIPLE_USE"
+		name := req.Customer.Name
+		if name == "" {
+			name = "Customer"
+		}
+		cust = &customer{
+			ReferenceID: req.CustomerRef, Type: "INDIVIDUAL", IndividualDetail: individualDetail{GivenNames: name},
+			Email: req.Customer.Email, MobileNumber: req.Customer.Phone,
+		}
+	}
 	unsupported := gateway.UnsupportedChannel(domain.ProviderXendit, req.Method, req.Channel)
 
 	switch req.Method {
@@ -166,7 +198,8 @@ func buildPaymentRequest(req gateway.CreatePaymentRequest) (*paymentRequest, err
 		Currency:      req.Currency,
 		Country:       "ID",
 		Description:   req.Description,
-		PaymentMethod: pm,
+		PaymentMethod: &pm,
+		Customer:      cust,
 	}, nil
 }
 

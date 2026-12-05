@@ -26,6 +26,10 @@ type PaymentUsecase interface {
 	HandleWebhook(ctx context.Context, provider domain.Provider, merchantID string, req gateway.WebhookRequest) error
 	ProviderHealth() []circuit.Status[usecase.ProviderKey]
 	ByStatusToken(ctx context.Context, token string) (*domain.Payment, error)
+	SavedMethods(ctx context.Context, merchantID, customerRef string, limit int, cursor string) (*usecase.SavedMethodPage, error)
+	SavedMethod(ctx context.Context, merchantID, methodID string) (*usecase.SavedMethodView, error)
+	RevokeSavedMethod(ctx context.Context, merchantID, methodID string) error
+	Charge(ctx context.Context, merchantID, methodID string, in usecase.ChargeInput) (*domain.Payment, error)
 	StatusURL(p *domain.Payment) string
 }
 
@@ -143,6 +147,11 @@ func NewRouter(d Deps) http.Handler {
 	mux.Handle("GET /v1/payments/{id}", merchant(h.getPayment))
 	mux.Handle("POST /v1/payments/{id}/sync", merchant(h.syncPayment))
 	mux.Handle("POST /v1/payments/{id}/refunds", merchantIdem(h.refundPayment))
+
+	mux.Handle("GET /v1/payment-methods", merchant(h.listSavedMethods))
+	mux.Handle("GET /v1/payment-methods/{id}", merchant(h.getSavedMethod))
+	mux.Handle("DELETE /v1/payment-methods/{id}", merchant(h.revokeSavedMethod))
+	mux.Handle("POST /v1/payment-methods/{id}/charges", merchantIdem(h.chargeSavedMethod))
 
 	mux.Handle("POST /v1/payment-links", merchant(h.createLink))
 	mux.Handle("GET /v1/payment-links", merchant(h.listLinks))

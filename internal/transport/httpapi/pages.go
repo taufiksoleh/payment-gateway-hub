@@ -49,6 +49,7 @@ func renderPage(w http.ResponseWriter, status int, name string, data any) {
 type messagePage struct {
 	Title, Message string
 	Refresh        bool
+	Brand          brand
 }
 
 func renderMessage(w http.ResponseWriter, status int, title, message string) {
@@ -59,8 +60,22 @@ type checkoutForm struct {
 	Channel, Amount, Name, Email, Phone string
 }
 
+// brand is a merchant's checkout branding, already validated.
+type brand struct {
+	Accent template.CSS // a #rrggbb colour, or empty
+	Logo   string
+}
+
+func newBrand(color, logo string) brand {
+	if domain.ValidateBranding(color, logo) != nil {
+		return brand{}
+	}
+	return brand{Accent: template.CSS(color), Logo: logo} //nolint:gosec // validated as #rrggbb
+}
+
 type checkoutPage struct {
 	*usecase.Checkout
+	Brand                brand
 	Title                string
 	Refresh              bool
 	Error                string
@@ -79,7 +94,8 @@ func (h *handlers) checkoutPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	renderPage(w, http.StatusOK, "checkout.html", checkoutPage{
-		Checkout: c, Title: c.Link.Description, MinAmount: domain.MinOpenAmount, MaxAmount: domain.MaxOpenAmount,
+		Checkout: c, Brand: newBrand(c.BrandColor, c.LogoURL), Title: c.Link.Description,
+		MinAmount: domain.MinOpenAmount, MaxAmount: domain.MaxOpenAmount,
 	})
 }
 
@@ -113,7 +129,7 @@ func (h *handlers) submitCheckout(w http.ResponseWriter, r *http.Request) {
 	case errors.As(err, &verr), errors.Is(err, domain.ErrInvalidInput):
 		recordError(r.Context(), err, nil)
 		renderPage(w, http.StatusUnprocessableEntity, "checkout.html", checkoutPage{
-			Checkout: c, Title: c.Link.Description, Error: customerError(err), Form: form,
+			Checkout: c, Brand: newBrand(c.BrandColor, c.LogoURL), Title: c.Link.Description, Error: customerError(err), Form: form,
 			MinAmount: domain.MinOpenAmount, MaxAmount: domain.MaxOpenAmount,
 		})
 	case errors.Is(err, domain.ErrInvalidTransition):
@@ -166,6 +182,7 @@ func customerError(err error) string {
 }
 
 type statusPage struct {
+	Brand        brand
 	P            *domain.Payment
 	Token        string
 	MerchantName string
@@ -180,12 +197,15 @@ func (h *handlers) paymentStatusPage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	name := ""
+	var (
+		name string
+		b    brand
+	)
 	if m, err := h.merchants.Merchant(r.Context(), p.MerchantID); err == nil {
-		name = m.Name
+		name, b = m.Name, newBrand(m.BrandColor, m.LogoURL)
 	}
 	renderPage(w, http.StatusOK, "status.html", statusPage{
-		P: p, Token: r.PathValue("token"), MerchantName: name, Title: "Status pembayaran",
+		Brand: b, P: p, Token: r.PathValue("token"), MerchantName: name, Title: "Status pembayaran",
 		Channel: domain.PaymentChannel{Method: p.Method, Channel: p.Channel}, Refresh: p.Status == domain.StatusPending,
 	})
 }

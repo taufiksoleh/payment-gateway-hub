@@ -32,6 +32,8 @@ merchant's own vendor account.
 - Routing rules per merchant with automatic failover: when a gateway errors or times out, the payment is created at the next one
 - Provider health: gateway channels that keep failing are tried last until they recover
 - Payment links with a hosted checkout page, and a status page for every payment that shows the customer how to pay (VA number, QRIS code) and the result
+- Recurring payments: save a customer's e-wallet on the first payment, then charge it for subscriptions without the customer (Xendit)
+- Checkout branding: your logo and colour on checkout and status pages
 - Fee tables per vendor from your own contract: each payment's estimated fee, routing to the cheapest vendor, fee reports, and settlement lines charged differently flagged
 - Settlement reconciliation: import each vendor's settlement report, match it to payments, and list what was paid but never settled, settled but unknown, or settled for the wrong amount. CSV exports for accounting
 - Prometheus metrics on a separate port: HTTP, providers, payments, webhook delivery and backlog, rate limits
@@ -84,6 +86,31 @@ curl -s -X PUT localhost:8080/v1/routing -H "Authorization: Bearer $API_KEY" -d 
 - **Why failing over after a timeout is safe:** the vendor that timed out may
   still have opened the payment. The customer never sees its payment
   instructions, so it can't be paid, and it expires.
+
+### Recurring payments
+
+For subscriptions and instalments, save the customer's e-wallet on the first
+payment and charge it later without the customer:
+
+```bash
+# 1. First payment: the customer authorizes the wallet.
+curl -s -X POST localhost:8080/v1/payments -H "Authorization: Bearer $API_KEY" -d '{
+  "order_id": "SUB-2026-11", "provider": "xendit", "method": "ewallet", "channel": "ovo", "amount": 99000,
+  "customer": {"phone": "+6281234567890"}, "save_payment_method": true, "customer_ref": "cust-42"
+}'
+#   → {..., "saved_method_id": "spm_..."}
+
+# 2. Each month, once the first payment is paid:
+curl -s -X POST localhost:8080/v1/payment-methods/spm_.../charges -H "Authorization: Bearer $API_KEY" \
+  -H "Idempotency-Key: sub-cust-42-2026-12" -d '{"order_id": "SUB-2026-12", "amount": 99000}'
+```
+
+- **Status:** a method is `pending` until its first payment is paid, then
+  `active`, or `revoked` after `DELETE /v1/payment-methods/{id}`.
+- **Hidden token:** the vendor's token never leaves the hub.
+- **Vendors:** supported through Xendit's reusable payment methods. Midtrans
+  and DOKU answer `unsupported`, and routing skips them when
+  `save_payment_method` is set.
 
 ### Fees
 
@@ -148,6 +175,8 @@ curl -s -X POST localhost:8080/v1/payment-links -H "Authorization: Bearer $API_K
   share it only with that customer.
 - **Language:** the pages are in Indonesian, have no JavaScript, and send no
   `Referer`.
+- **Branding:** set `brand_color` (#rrggbb) and `logo_url` (https) with
+  `PATCH /v1/settings` to show your colour and logo.
 
 Set `PUBLIC_URL` to the address customers use to reach the hub (for example
 `https://pay.example.com`), so links and status pages point there.
@@ -341,7 +370,7 @@ code and the webhook you receive. A running hub serves it too:
 | PUT, DELETE | `/v1/fees/{provider}` | API key | Enter or remove your fees at a vendor |
 | GET | `/v1/fees/report` | API key | Estimated vs settled fees per vendor and method |
 | GET | `/v1/settings` | API key | Your settings |
-| PATCH | `/v1/settings` | API key | Change settings (`require_idempotency_key`) |
+| PATCH | `/v1/settings` | API key | Change settings (`require_idempotency_key`, `brand_color`, `logo_url`) |
 | GET | `/v1/gateways` | API key | List connected vendors |
 | PUT | `/v1/gateways/{provider}` | API key | Add or replace vendor credentials |
 | DELETE | `/v1/gateways/{provider}` | API key | Remove vendor credentials |
@@ -351,6 +380,9 @@ code and the webhook you receive. A running hub serves it too:
 | POST | `/v1/payments/{id}/sync` | API key | Pull latest status from the vendor |
 | POST | `/v1/payments/{id}/refunds` | API key | Refund (`amount` optional, defaults to full) |
 | GET | `/v1/payments/export` | API key | Payments as CSV (same filters as listing) |
+| GET | `/v1/payment-methods` | API key | Saved payment methods (`customer_ref` filter) |
+| GET, DELETE | `/v1/payment-methods/{id}` | API key | One saved method, or revoke it |
+| POST | `/v1/payment-methods/{id}/charges` | API key | Charge a saved method (recurring) |
 | POST | `/v1/payment-links` | API key | Create a payment link |
 | GET | `/v1/payment-links` | API key | Your payment links |
 | GET | `/v1/payment-links/{id}` | API key | One payment link |
@@ -676,7 +708,7 @@ This is a solid foundation, not yet production-certified. Before going live:
 - **`Idempotency-Key` is optional by default.** A client that retries a refund *without* it can refund again, up to the amount still refundable. Turn on `require_idempotency_key` to prevent that.
 - **Midtrans cards** need client-side tokenization (Snap/JS) and are not supported.
 - **Provider health is per instance.** Each hub instance learns about outages from its own traffic.
-- **Recurring payments aren't built.** Saving a customer's e-wallet or card for later charges works differently at each vendor and needs testing against their sandboxes first.
+- **Recurring payments use Xendit only,** and its reusable-method flow hasn't been run against a live sandbox yet (`make sandbox-test` covers one-off payments).
 - **Settlement reports are uploaded, not fetched.** Column names are detected from common headers; vendor-specific presets and automatic download through vendor reporting APIs aren't built yet.
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) for what comes next.

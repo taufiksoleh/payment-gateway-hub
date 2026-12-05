@@ -34,19 +34,21 @@ type PaymentService struct {
 	routing   RoutingRepository
 	health    ProviderHealth
 	fees      FeeRepository
+	saved     SavedMethodRepository
 	publicURL string
 	log       *slog.Logger
 	now       func() time.Time
 }
 
 type PaymentServiceDeps struct {
-	Payments PaymentRepository
-	Claims   OrderClaims
-	Creds    CredentialRepository
-	Gateways GatewayResolver
-	Routing  RoutingRepository
-	Health   ProviderHealth
-	Fees     FeeRepository
+	Payments     PaymentRepository
+	Claims       OrderClaims
+	Creds        CredentialRepository
+	Gateways     GatewayResolver
+	Routing      RoutingRepository
+	Health       ProviderHealth
+	Fees         FeeRepository
+	SavedMethods SavedMethodRepository
 	// PublicURL is the hub's address as customers reach it, such as
 	// https://pay.example.com. Hosted and e-wallet flows return customers to
 	// the payment's status page there unless the merchant sets return_url.
@@ -70,6 +72,7 @@ func NewPaymentService(d PaymentServiceDeps) *PaymentService {
 		routing:   d.Routing,
 		health:    d.Health,
 		fees:      d.Fees,
+		saved:     d.SavedMethods,
 		publicURL: strings.TrimRight(d.PublicURL, "/"),
 		log:       d.Logger,
 		now:       d.Now,
@@ -88,6 +91,12 @@ type CreatePaymentInput struct {
 	ExpiresAt   time.Time
 	ReturnURL   string
 	LinkID      string // set when created through a payment link
+
+	// SaveMethod keeps the customer's e-wallet or card at the provider for
+	// later charges (POST /v1/payment-methods/{id}/charges); CustomerRef is
+	// the merchant's own id for the customer and is required with it.
+	SaveMethod  bool
+	CustomerRef string
 }
 
 // Create opens a payment at a provider. A repeated order id returns the
@@ -100,6 +109,14 @@ type CreatePaymentInput struct {
 func (s *PaymentService) Create(ctx context.Context, merchantID string, in CreatePaymentInput) (*domain.Payment, error) {
 	if existing, err := s.findOrder(ctx, merchantID, in.OrderID); existing != nil || err != nil {
 		return existing, err
+	}
+	if in.SaveMethod {
+		switch {
+		case !domain.CanSaveMethod(in.Method):
+			return nil, domain.Invalid("save_payment_method", "only e-wallets and cards can be saved for later charges")
+		case strings.TrimSpace(in.CustomerRef) == "" || len(in.CustomerRef) > 100:
+			return nil, domain.Invalid("customer_ref", "is required (at most 100 characters) to save a payment method")
+		}
 	}
 
 	candidates, err := s.candidates(ctx, merchantID, in)
@@ -126,19 +143,11 @@ func (s *PaymentService) Create(ctx context.Context, merchantID string, in Creat
 		return nil, err
 	}
 
-	now := s.now()
-	claimed, err := s.claims.Claim(ctx, merchantID, p.OrderID, now, now.Add(orderClaimTTL))
+	release, err := s.claimOrder(ctx, merchantID, p.OrderID)
 	if err != nil {
-		return nil, fmt.Errorf("claim order: %w", err)
+		return nil, err
 	}
-	if !claimed {
-		return nil, fmt.Errorf("%w: a payment for order %q is being created, retry shortly", domain.ErrConflict, p.OrderID)
-	}
-	defer func() {
-		if err := s.claims.Release(context.WithoutCancel(ctx), merchantID, p.OrderID); err != nil {
-			s.log.WarnContext(ctx, "release order claim", "order_id", p.OrderID, "error", err)
-		}
-	}()
+	defer release()
 	// The previous holder may have finished between the lookup and the claim.
 	if existing, err := s.findOrder(ctx, merchantID, p.OrderID); existing != nil || err != nil {
 		return existing, err
@@ -150,14 +159,43 @@ func (s *PaymentService) Create(ctx context.Context, merchantID string, in Creat
 	if returnURL == "" {
 		returnURL = s.StatusURL(p)
 	}
-	res, err := s.openAtProvider(ctx, p, candidates, in.Provider != "", returnURL)
+	res, err := s.openAtProvider(ctx, p, candidates, in.Provider != "", gateway.CreatePaymentRequest{
+		ReturnURL: returnURL, SaveMethod: in.SaveMethod, CustomerRef: in.CustomerRef,
+	})
 	if err != nil {
 		return nil, err
 	}
 
+	var saved *domain.SavedMethod
+	if in.SaveMethod {
+		if res.MethodToken == "" {
+			s.log.WarnContext(ctx, "provider did not save the payment method", "payment_id", p.ID, "provider", p.Provider)
+		} else {
+			saved = &domain.SavedMethod{
+				ID: id.New("spm"), MerchantID: merchantID, CustomerRef: in.CustomerRef, Provider: p.Provider,
+				Method: p.Method, Channel: p.Channel, Token: res.MethodToken, SourcePaymentID: p.ID, CreatedAt: s.now(),
+			}
+			p.SavedMethodID = saved.ID
+		}
+	}
+	if err := s.save(ctx, p, res); err != nil {
+		return nil, err
+	}
+	if saved != nil {
+		if err := s.saved.Create(ctx, saved); err != nil {
+			// The payment stands; only later charges are lost.
+			s.log.ErrorContext(ctx, "save payment method", "payment_id", p.ID, "error", err)
+		}
+	}
+	return p, nil
+}
+
+// save applies the provider's answer to a new payment and stores it.
+func (s *PaymentService) save(ctx context.Context, p *domain.Payment, res *gateway.CreatePaymentResult) error {
 	p.ProviderRef = res.ProviderRef
 	p.Action = res.Action
-	if p.EstimatedFee, err = s.estimateFee(ctx, merchantID, p.Provider, p.Method, p.Channel, p.Amount); err != nil {
+	var err error
+	if p.EstimatedFee, err = s.estimateFee(ctx, p.MerchantID, p.Provider, p.Method, p.Channel, p.Amount); err != nil {
 		s.log.WarnContext(ctx, "estimate fee", "payment_id", p.ID, "error", err)
 	}
 	if !res.ExpiresAt.IsZero() {
@@ -168,11 +206,28 @@ func (s *PaymentService) Create(ctx context.Context, merchantID string, in Creat
 			s.log.WarnContext(ctx, "ignoring provider status on create", "payment_id", p.ID, "error", err)
 		}
 	}
-
 	if err := s.payments.Create(ctx, p); err != nil {
-		return nil, fmt.Errorf("save payment: %w", err)
+		return fmt.Errorf("save payment: %w", err)
 	}
-	return p, nil
+	return nil
+}
+
+// claimOrder stops a concurrent create for the same order; call release
+// when done.
+func (s *PaymentService) claimOrder(ctx context.Context, merchantID, orderID string) (release func(), err error) {
+	now := s.now()
+	claimed, err := s.claims.Claim(ctx, merchantID, orderID, now, now.Add(orderClaimTTL))
+	if err != nil {
+		return nil, fmt.Errorf("claim order: %w", err)
+	}
+	if !claimed {
+		return nil, fmt.Errorf("%w: a payment for order %q is being created, retry shortly", domain.ErrConflict, orderID)
+	}
+	return func() {
+		if err := s.claims.Release(context.WithoutCancel(ctx), merchantID, orderID); err != nil {
+			s.log.WarnContext(ctx, "release order claim", "order_id", orderID, "error", err)
+		}
+	}, nil
 }
 
 // candidate is a provider the merchant can use, ready to call.
@@ -192,6 +247,9 @@ func (s *PaymentService) candidates(ctx context.Context, merchantID string, in C
 		if err != nil {
 			return nil, err
 		}
+		if _, ok := gw.(gateway.Charger); in.SaveMethod && !ok {
+			return nil, fmt.Errorf("%w: %s can't save payment methods for later charges", domain.ErrUnsupported, in.Provider)
+		}
 		return []candidate{{in.Provider, gw, cred}}, nil
 	}
 
@@ -208,6 +266,9 @@ func (s *PaymentService) candidates(ctx context.Context, merchantID string, in C
 		}
 		if err != nil {
 			return nil, err
+		}
+		if _, ok := gw.(gateway.Charger); in.SaveMethod && !ok {
+			continue // can't save the method
 		}
 		c := candidate{name, gw, cred}
 		if s.health.Allow(ProviderKey{name, in.Method, in.Channel}, now) {
@@ -273,20 +334,15 @@ func (s *PaymentService) estimateFee(ctx context.Context, merchantID string, pro
 // Failing over after a timeout can leave an unpaid payment at the provider
 // that timed out. The customer never sees its payment instructions, so it
 // can't be paid and simply expires.
-func (s *PaymentService) openAtProvider(ctx context.Context, p *domain.Payment, candidates []candidate, explicit bool, returnURL string) (*gateway.CreatePaymentResult, error) {
+// extra carries the request fields that don't come from p.
+func (s *PaymentService) openAtProvider(ctx context.Context, p *domain.Payment, candidates []candidate, explicit bool, extra gateway.CreatePaymentRequest) (*gateway.CreatePaymentResult, error) {
 	for i, c := range candidates {
 		p.Provider = c.provider
-		res, err := c.gw.CreatePayment(ctx, *c.cred, gateway.CreatePaymentRequest{
-			PaymentID:   p.ID,
-			Amount:      p.Amount,
-			Currency:    p.Currency,
-			Method:      p.Method,
-			Channel:     p.Channel,
-			Description: p.Description,
-			Customer:    p.Customer,
-			ExpiresAt:   p.ExpiresAt,
-			ReturnURL:   returnURL,
-		})
+		req := extra
+		req.PaymentID, req.Amount, req.Currency = p.ID, p.Amount, p.Currency
+		req.Method, req.Channel, req.Description = p.Method, p.Channel, p.Description
+		req.Customer, req.ExpiresAt = p.Customer, p.ExpiresAt
+		res, err := c.gw.CreatePayment(ctx, *c.cred, req)
 		s.recordHealth(ProviderKey{c.provider, p.Method, p.Channel}, err)
 		if err == nil {
 			return res, nil

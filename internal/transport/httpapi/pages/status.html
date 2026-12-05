@@ -1,5 +1,6 @@
 {{template "head" .}}
 <div class="card">
+  {{with .Brand.Logo}}<img class="logo" src="{{.}}" alt="">{{end}}
   <div class="muted">{{.MerchantName}}</div>
   <h1>{{if .P.Description}}{{.P.Description}}{{else}}Pembayaran {{.P.OrderID}}{{end}}</h1>
   <div class="amount">{{rupiah .P.Amount}}</div>
