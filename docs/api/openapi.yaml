@@ -881,6 +881,44 @@ paths:
         "429": { $ref: "#/components/responses/RateLimited" }
         "502": { $ref: "#/components/responses/ProviderError" }
 
+  /v1/payments/{id}/simulate:
+    post:
+      tags: [Payments]
+      operationId: simulatePayment
+      summary: Settle a test payment
+      description: |
+        Test mode. Moves a pending payment made with the built-in `test`
+        provider to `paid`, `failed`, `expired` or `cancelled`, as if the
+        vendor had reported it: events are written and your webhooks fire
+        exactly as for a real payment. Connect the test provider with
+        `PUT /v1/gateways/test` and `{"environment":"sandbox"}`; it needs no
+        vendor account and moves no money. At creation, an amount ending in
+        999 fails as a vendor outage (routing fails over) and one ending in
+        998 is declined. Other providers' payments are refused with
+        `unsupported`.
+      parameters:
+        - $ref: "#/components/parameters/PaymentID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SimulateRequest" }
+      responses:
+        "200":
+          description: The payment after the change.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Payment" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: "`invalid_state`: the payment is no longer pending."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
   /v1/payments/{id}/refunds:
     post:
       tags: [Payments]
@@ -2486,6 +2524,19 @@ components:
           format: uri
           example: https://pay.example.com/console/invite/inv_4b7c...
           description: The invite link. It is a secret; it works once.
+
+    SimulateRequest:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [paid, failed, expired, cancelled]
+        failure_reason:
+          type: string
+          description: For failed, expired and cancelled; defaults to the status's usual reason.
+          enum: [expired, cancelled, declined, insufficient_balance, fraud_suspected, provider_error]
 
     IssueAPIKeyRequest:
       type: object

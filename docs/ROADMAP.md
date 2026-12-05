@@ -247,7 +247,7 @@ payments to the cheapest option leave money on the table.
 | **SDKs:** PHP first, then Node.js, Go and Python | PHP (Laravel) is common among Indonesian SMB stacks. Each SDK includes webhook signature verification |
 | **Plugins:** WooCommerce, then Laravel | Lets non-developers adopt the hub |
 | **Web console** ✅ | Done: see [Web console](#web-console) below |
-| **Test mode** | The `dev/` mock providers become a first-class sandbox, so merchants can simulate paid, expired and failed payments without vendor sandbox accounts |
+| **Test mode** ✅ | Done: the built-in `test` provider and `POST /v1/payments/{id}/simulate` (paid, failed, expired, cancelled), magic amounts for outages and declines, and console buttons. Built into the hub rather than from the `dev/` mocks, so it needs no extra service |
 
 ## Phase 6: compliance and trust ✅
 

@@ -164,6 +164,7 @@ func TestSpec_SchemasMatchGoTypes(t *testing.T) {
 		"ConsoleUser":              consoleUserResponse{},
 		"ConsoleInviteRequest":     consoleInviteRequest{},
 		"ConsoleInvite":            consoleInviteResponse{},
+		"SimulateRequest":          simulateRequest{},
 		"RegisteredMerchant":       registerMerchantResponse{},
 		"Webhook":                  webhookResponse{},
 		"WebhookList":              webhookListResponse{},

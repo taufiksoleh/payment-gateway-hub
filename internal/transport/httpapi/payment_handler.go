@@ -95,6 +95,26 @@ func (h *handlers) syncPayment(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, h.paymentJSON(*p))
 }
 
+type simulateRequest struct {
+	Status        domain.Status `json:"status"`
+	FailureReason string        `json:"failure_reason"`
+}
+
+// POST /v1/payments/{id}/simulate settles a test-provider payment.
+func (h *handlers) simulatePayment(w http.ResponseWriter, r *http.Request) {
+	var req simulateRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, r, err)
+		return
+	}
+	p, err := h.payments.Simulate(r.Context(), merchantFrom(r.Context()).ID, r.PathValue("id"), req.Status, req.FailureReason)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, h.paymentJSON(*p))
+}
+
 type refundRequest struct {
 	Amount int64  `json:"amount"` // 0: full refund
 	Reason string `json:"reason"`

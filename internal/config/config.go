@@ -42,6 +42,7 @@ type Config struct {
 	// attempts per client IP.
 	RateLimitConsoleSignInPerMin int    // RATE_LIMIT_CONSOLE_SIGNIN_PER_MIN, 10
 	TrustProxy                   bool   // TRUST_PROXY, false
+	TestModeEnabled              bool   // TEST_MODE_ENABLED, true: offer the built-in "test" provider
 	ConsoleEnabled               bool   // CONSOLE_ENABLED, true: serve the web console at /console/
 	RedisURL                     string // REDIS_URL; when set, rate limits are shared by all instances
 
@@ -114,6 +115,9 @@ func Load() (Config, error) {
 	}
 	if cfg.ConsoleEnabled, err = strconv.ParseBool(getEnv("CONSOLE_ENABLED", "true")); err != nil {
 		errs = append(errs, fmt.Errorf("CONSOLE_ENABLED: %w", err))
+	}
+	if cfg.TestModeEnabled, err = strconv.ParseBool(getEnv("TEST_MODE_ENABLED", "true")); err != nil {
+		errs = append(errs, fmt.Errorf("TEST_MODE_ENABLED: %w", err))
 	}
 
 	if u, err := url.Parse(cfg.PublicURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.Path != "" && u.Path != "/" {

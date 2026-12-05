@@ -19,6 +19,7 @@ import (
 	"github.com/taufiksoleh/payment-gateway-hub/internal/gateway"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/gateway/doku"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/gateway/midtrans"
+	"github.com/taufiksoleh/payment-gateway-hub/internal/gateway/testgw"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/gateway/xendit"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/idempotency"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/metrics"
@@ -57,7 +58,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 
 	providerClient := gateway.DefaultHTTPClient()
 	providerClient.Transport = logging.Transport(http.DefaultTransport, log)
-	gateways := gateway.NewRegistry(
+	adapters := []gateway.Gateway{
 		m.Gateway(midtrans.New(midtrans.Options{
 			HTTPClient: providerClient,
 			Endpoints:  gateway.Endpoints{Sandbox: cfg.MidtransSandboxURL},
@@ -67,7 +68,11 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 			HTTPClient: providerClient,
 			Endpoints:  gateway.Endpoints{Sandbox: cfg.DOKUSandboxURL},
 		})),
-	)
+	}
+	if cfg.TestModeEnabled {
+		adapters = append(adapters, m.Gateway(testgw.New()))
+	}
+	gateways := gateway.NewRegistry(adapters...)
 
 	repos, err := a.openStorage(ctx)
 	if err != nil {

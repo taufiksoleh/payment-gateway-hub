@@ -23,6 +23,7 @@ var funcs = template.FuncMap{
 	"provider": func(p domain.Provider) string { return string(p) },
 	"add64":    func(a, b int64) int64 { return a + b },
 	"deref":    func(v *int64) int64 { return deref(v) },
+	"list":     func(v ...string) []string { return v },
 }
 
 // idr formats rupiah with dots between thousands.

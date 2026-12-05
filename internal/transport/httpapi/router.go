@@ -33,6 +33,7 @@ type PaymentUsecase interface {
 	RevokeSavedMethod(ctx context.Context, merchantID, methodID string) error
 	Charge(ctx context.Context, merchantID, methodID string, in usecase.ChargeInput) (*domain.Payment, error)
 	StatusURL(p *domain.Payment) string
+	Simulate(ctx context.Context, merchantID, paymentID string, status domain.Status, failureReason string) (*domain.Payment, error)
 }
 
 type MerchantUsecase interface {
@@ -184,6 +185,7 @@ func NewRouter(d Deps) http.Handler {
 	mux.Handle("GET /v1/payments/{id}/events", merchant(h.paymentEvents))
 	mux.Handle("GET /v1/stats", merchant(h.stats))
 	mux.Handle("POST /v1/payments/{id}/sync", merchant(h.syncPayment))
+	mux.Handle("POST /v1/payments/{id}/simulate", merchant(h.simulatePayment))
 	mux.Handle("POST /v1/payments/{id}/refunds", merchantIdem(h.refundPayment))
 
 	mux.Handle("GET /v1/customers/payments", merchant(h.customerPayments))

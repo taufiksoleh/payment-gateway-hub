@@ -218,6 +218,20 @@ func (h *Handler) sync(w http.ResponseWriter, r *http.Request, a *usecase.Actor)
 	redirect(w, r, "/console/payments/"+url.PathEscape(id), "synced")
 }
 
+// simulate settles a test-provider payment, for developers and finance.
+func (h *Handler) simulate(w http.ResponseWriter, r *http.Request, a *usecase.Actor) {
+	if !a.Can(domain.PermDevelop) && !a.Can(domain.PermRefund) {
+		h.message(w, r, a, http.StatusForbidden, "Not allowed", "Your role doesn't allow this. Ask an owner of the team.")
+		return
+	}
+	id := r.PathValue("id")
+	if _, err := h.d.Payments.Simulate(r.Context(), a.Merchant.ID, id, domain.Status(r.PostFormValue("status")), ""); err != nil {
+		h.fail(w, r, a, err)
+		return
+	}
+	redirect(w, r, "/console/payments/"+url.PathEscape(id), "simulated")
+}
+
 // --- webhooks ---
 
 type webhooksData struct {

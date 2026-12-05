@@ -78,6 +78,7 @@ func New(d Deps) *Handler {
 	m.HandleFunc("GET /console/payments/{id}", page(domain.PermView, h.payment))
 	m.HandleFunc("POST /console/payments/{id}/refund", page(domain.PermRefund, h.refund))
 	m.HandleFunc("POST /console/payments/{id}/sync", page(domain.PermRefund, h.sync))
+	m.HandleFunc("POST /console/payments/{id}/simulate", page(domain.PermView, h.simulate))
 
 	m.HandleFunc("GET /console/webhooks", page(domain.PermView, h.webhooks))
 	m.HandleFunc("GET /console/webhooks/{id}", page(domain.PermView, h.webhook))
@@ -385,6 +386,7 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, a *usecase.Actor,
 var flashes = map[string]string{
 	"refunded":        "Refund sent to the provider.",
 	"synced":          "Status pulled from the provider.",
+	"simulated":       "Test payment updated; webhooks are on their way.",
 	"replayed":        "Webhook queued again.",
 	"replayed_all":    "Dead webhooks queued again.",
 	"gateway_saved":   "Credentials saved.",

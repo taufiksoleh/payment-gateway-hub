@@ -22,6 +22,11 @@
 <dt>Paid</dt><dd>{{whenp $p.PaidAt}}</dd>
 <dt>Expires</dt><dd>{{when $p.ExpiresAt}}</dd>
 </dl></div>
+{{if and (eq (print $p.Provider) "test") (eq (print $p.Status) "pending") (or ($.Can "develop") ($.Can "refund"))}}
+<h2>Test mode</h2>
+<div class="card row"><span class="muted" style="width:100%">This payment uses the test provider: no money moves. Choose what the customer does.</span>
+{{range $s := list "paid" "failed" "expired" "cancelled"}}<form method="post" action="/console/payments/{{$p.ID}}/simulate" class="inline">{{template "csrf" $}}<input type="hidden" name="status" value="{{$s}}"><button class="secondary" type="submit">Simulate {{$s}}</button></form>{{end}}
+</div>{{end}}
 {{if $.Can "refund"}}
 <div class="row">
 <form method="post" action="/console/payments/{{$p.ID}}/sync" class="inline">{{template "csrf" $}}<button class="secondary" type="submit">Pull status from {{$p.Provider}}</button></form>

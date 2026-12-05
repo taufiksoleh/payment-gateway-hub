@@ -13,6 +13,7 @@ import (
 	"github.com/taufiksoleh/payment-gateway-hub/internal/domain"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/gateway"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/gateway/gatewaytest"
+	"github.com/taufiksoleh/payment-gateway-hub/internal/gateway/testgw"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/notify"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/platform/circuit"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/storage/memory"
@@ -47,7 +48,7 @@ type testServer struct {
 func newTestServer(t *testing.T, opts ...func(*httpapi.Deps)) *testServer {
 	t.Helper()
 	fake := gatewaytest.New("fake")
-	registry := gateway.NewRegistry(fake)
+	registry := gateway.NewRegistry(fake, testgw.New())
 	merchantRepo := memory.NewMerchantRepo()
 	credRepo := memory.NewCredentialRepo()
 	routing := memory.NewRoutingRepo()

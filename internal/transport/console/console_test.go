@@ -16,6 +16,7 @@ import (
 	"github.com/taufiksoleh/payment-gateway-hub/internal/domain"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/gateway"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/gateway/gatewaytest"
+	"github.com/taufiksoleh/payment-gateway-hub/internal/gateway/testgw"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/notify"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/platform/circuit"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/platform/ratelimit"
@@ -41,7 +42,7 @@ func setup(t *testing.T, limiter ratelimit.Limiter) *fixture {
 	t.Helper()
 	ctx := context.Background()
 	fake := gatewaytest.New("fake")
-	registry := gateway.NewRegistry(fake)
+	registry := gateway.NewRegistry(fake, testgw.New())
 	merchantRepo := memory.NewMerchantRepo()
 	creds := memory.NewCredentialRepo()
 	routing := memory.NewRoutingRepo()
@@ -462,5 +463,41 @@ func TestPagesRender(t *testing.T) {
 	ps, _ := f.audit.CustomerPayments(context.Background(), f.merchantID, "budi@example.com", "")
 	if len(ps) != 0 {
 		t.Fatalf("customer still findable after erasure: %d", len(ps))
+	}
+}
+
+func TestSimulateTestPayment(t *testing.T) {
+	f := setup(t, nil)
+	ctx := context.Background()
+	f.member(t, "dev@toko.example", domain.RoleDeveloper)
+	f.member(t, "viewer@toko.example", domain.RoleViewer)
+	if _, err := f.merchants.SaveCredential(ctx, f.merchantID, usecase.SaveCredentialInput{Provider: "test", Environment: domain.EnvironmentSandbox}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := f.payments.Create(ctx, f.merchantID, usecase.CreatePaymentInput{OrderID: "T-1", Provider: "test", Method: domain.MethodQRIS, Channel: "qris", Amount: 15000})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	viewer := f.browser(t)
+	viewer.signIn("viewer@toko.example")
+	if _, body, _ := viewer.get("/console/payments/" + p.ID); strings.Contains(body, "Simulate paid") {
+		t.Error("viewer is offered simulation")
+	}
+	if code, _, _ := viewer.post("/console/payments/"+p.ID+"/simulate", url.Values{"status": {"paid"}}); code != http.StatusForbidden {
+		t.Fatalf("viewer simulate: %d", code)
+	}
+
+	dev := f.browser(t)
+	dev.signIn("dev@toko.example")
+	if _, body, _ := dev.get("/console/payments/" + p.ID); !strings.Contains(body, "Simulate paid") {
+		t.Fatal("developer is not offered simulation")
+	}
+	if code, _, _ := dev.post("/console/payments/"+p.ID+"/simulate", url.Values{"status": {"paid"}}); code != http.StatusSeeOther {
+		t.Fatalf("simulate: %d", code)
+	}
+	got, _ := f.payments.Get(ctx, f.merchantID, p.ID)
+	if got.Status != domain.StatusPaid || got.PaidAt == nil {
+		t.Fatalf("after simulate: %+v", got)
 	}
 }

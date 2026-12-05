@@ -37,6 +37,7 @@ merchant's own vendor account.
 - Checkout branding: your logo and colour on checkout and status pages
 - Fee tables per vendor from your own contract: each payment's estimated fee, routing to the cheapest vendor, fee reports, and settlement lines charged differently flagged
 - Settlement reconciliation: import each vendor's settlement report, match it to payments, and list what was paid but never settled, settled but unknown, or settled for the wrong amount. CSV exports for accounting
+- Test mode: a built-in `test` provider that needs no vendor account. Simulate paid, failed, expired and cancelled payments, vendor outages and declines, with real webhooks
 - Web console at `/console/` for merchants' teams (owner, developer, finance and viewer roles) and the hub's operators: payments, refunds, webhooks, gateways, keys, routing, reconciliation, links, fees, audit log and customer data, with two-factor sign-in
 - Prometheus metrics on a separate port: HTTP, providers, payments, webhook delivery and backlog, rate limits
 - Plain Go: standard library router, `database/sql`, `log/slog`, `html/template`. Few dependencies: pgx, the Prometheus client, go-redis and a QR encoder
@@ -268,6 +269,30 @@ curl -s "localhost:8080/v1/reconciliation?from=2026-11-01&to=2026-12-01" -H "Aut
 For accounting, `GET /v1/payments/export` and
 `GET /v1/settlements/lines/export` return CSV with the same filters as their
 listing endpoints.
+
+### Test mode
+
+Integrate without any vendor account. The built-in `test` provider accepts
+every method and channel and moves no money; payments stay `pending` until
+you decide what the customer does:
+
+```bash
+curl -X PUT localhost:8080/v1/gateways/test -H "Authorization: Bearer $API_KEY" \
+  -d '{"environment":"sandbox"}'
+curl -X POST localhost:8080/v1/payments -H "Authorization: Bearer $API_KEY" \
+  -d '{"order_id":"T-1","provider":"test","method":"virtual_account","channel":"bca","amount":75000}'
+curl -X POST localhost:8080/v1/payments/$PAYMENT_ID/simulate -H "Authorization: Bearer $API_KEY" \
+  -d '{"status":"paid"}'
+```
+
+- `status` is `paid`, `failed`, `expired` or `cancelled`; failures take an
+  optional `failure_reason`. Events and your webhooks follow exactly as for
+  a real payment, and refunds, payment links and recurring charges all work.
+- An amount ending in **999** fails at creation as a vendor outage, so you
+  can watch routing fail over; one ending in **998** is declined.
+- The console's payment page has the same buttons for test payments.
+- The test provider only accepts `sandbox` credentials. Set
+  `TEST_MODE_ENABLED=false` to remove it from a hub.
 
 ### Failure reasons
 
