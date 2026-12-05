@@ -9,6 +9,19 @@ import (
 	"github.com/taufiksoleh/payment-gateway-hub/internal/gateway"
 )
 
+// WebhookAck returns the answer provider expects for a handled
+// notification, or nil when any 200 will do.
+func (s *PaymentService) WebhookAck(provider domain.Provider, req gateway.WebhookRequest) any {
+	gw, err := s.gateways.Get(provider)
+	if err != nil {
+		return nil
+	}
+	if a, ok := gw.(gateway.Acknowledger); ok {
+		return a.Acknowledge(req)
+	}
+	return nil
+}
+
 // HandleWebhook processes a provider notification sent to
 // /webhooks/{provider}/{merchantID}. The merchant id selects the credentials
 // used to verify the signature.

@@ -118,8 +118,11 @@ These rules are the contract. Breaking one breaks the hub in subtle ways.
    502 with the vendor's message.
 5. **Bad merchant input → `domain.Invalid(field, msg)`.** For example a
    missing phone number for OVO.
-6. **Vendors that take a notification URL per request** (Tripay, Duitku)
-   get it from `req.NotifyURL`. It is empty when the hub has no public URL.
+6. **Vendors that take a notification URL per request** (Tripay, Duitku,
+   iPaymu) get it from `req.NotifyURL`. It is empty when the hub has no
+   public URL. Vendors that want a specific answer to their notification
+   (Faspay) implement `gateway.Acknowledger`; its value is sent as the JSON
+   reply.
 7. **No storage, no logging of secrets, no global state.** Credentials
    arrive on every call because each merchant has its own.
 

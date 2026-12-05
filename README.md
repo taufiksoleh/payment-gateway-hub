@@ -45,21 +45,21 @@ merchant's own vendor account.
 
 ## Supported channels
 
-| Method | Midtrans | Xendit | DOKU (hosted checkout) | Tripay² | Duitku² |
-|---|---|---|---|---|---|
-| `virtual_account` | bca, bni, bri, cimb, permata, mandiri¹ | bca, bni, bri, mandiri, permata, bsi, cimb | bca, mandiri, bri, bni, permata, cimb | bca, bni, bri, mandiri, permata, cimb, bsi | bca, bni, bri, mandiri, permata, cimb, bsi |
-| `qris` | qris | qris | qris | qris | qris |
-| `ewallet` | gopay, shopeepay | ovo, dana, shopeepay, linkaja | ovo, dana, shopeepay, linkaja | ovo, dana, shopeepay | ovo, dana, shopeepay, linkaja |
-| `retail_outlet` | alfamart, indomaret | alfamart, indomaret | alfamart, indomaret | alfamart, indomaret | alfamart, indomaret |
-| `card` | — | — | card | — | card |
-| Refund API | ✅ | ✅ | — (dashboard) | — | — |
+| Method | Midtrans | Xendit | DOKU (hosted checkout) | Tripay² | Duitku² | iPaymu² | Faspay² |
+|---|---|---|---|---|---|---|---|
+| `virtual_account` | bca, bni, bri, cimb, permata, mandiri¹ | bca, bni, bri, mandiri, permata, bsi, cimb | bca, mandiri, bri, bni, permata, cimb | bca, bni, bri, mandiri, permata, cimb, bsi | bca, bni, bri, mandiri, permata, cimb, bsi | bca, bni, bri, mandiri, permata, cimb, bsi | bca, bni, bri, mandiri, permata, cimb, bsi |
+| `qris` | qris | qris | qris | qris | qris | qris | qris |
+| `ewallet` | gopay, shopeepay | ovo, dana, shopeepay, linkaja | ovo, dana, shopeepay, linkaja | ovo, dana, shopeepay | ovo, dana, shopeepay, linkaja | — | ovo, dana, shopeepay, linkaja |
+| `retail_outlet` | alfamart, indomaret | alfamart, indomaret | alfamart, indomaret | alfamart, indomaret | alfamart, indomaret | alfamart, indomaret | alfamart, indomaret |
+| `card` | — | — | card | — | card | — | — |
+| Refund API | ✅ | ✅ | — (dashboard) | — | — | — | — |
 
 ¹ Mandiri bill payment: the customer pays with `action.biller_code` (company
 code) and `action.virtual_account_number` (bill key).
 
 ² Built from the vendors' documentation and tested against recorded
-responses, but not yet run against their sandboxes. Both need the customer's
-email.
+responses, but not yet run against their sandboxes. All four need the
+customer's email; iPaymu and Faspay also need a phone number.
 
 ### Routing and failover
 
@@ -495,7 +495,7 @@ curl -s "localhost:8080/v1/payments?status=paid&provider=midtrans&created_from=2
 | Parameter | Meaning |
 |---|---|
 | `status` | `pending`, `paid`, `failed`, `expired`, `cancelled`, `partially_refunded` or `refunded` |
-| `provider` | `midtrans`, `xendit`, `doku`, `tripay`, `duitku` or `test` |
+| `provider` | `midtrans`, `xendit`, `doku`, `tripay`, `duitku`, `ipaymu`, `faspay` or `test` |
 | `method` | `virtual_account`, `qris`, `ewallet`, `retail_outlet` or `card` |
 | `order_id` | Your own order reference (exact match) |
 | `created_from`, `created_to` | RFC 3339 times. `from` is inclusive, `to` is exclusive. Encode `+` as `%2B`, or use `Z` |
@@ -561,7 +561,8 @@ Step-by-step setup for each provider (keys, webhook URL, sandbox testing,
 going live, troubleshooting): [docs/providers](docs/providers/README.md):
 [Midtrans](docs/providers/midtrans.md), [Xendit](docs/providers/xendit.md),
 [DOKU](docs/providers/doku.md), [Tripay](docs/providers/tripay.md),
-[Duitku](docs/providers/duitku.md).
+[Duitku](docs/providers/duitku.md), [iPaymu](docs/providers/ipaymu.md),
+[Faspay](docs/providers/faspay.md).
 
 | Provider | `secrets` keys |
 |---|---|
@@ -570,6 +571,8 @@ going live, troubleshooting): [docs/providers](docs/providers/README.md):
 | `doku` | `client_id`, `secret_key` |
 | `tripay` | `api_key`, `private_key`, `merchant_code` |
 | `duitku` | `merchant_code`, `api_key` |
+| `ipaymu` | `va`, `api_key` |
+| `faspay` | `merchant_id`, `merchant_name`, `user_id`, `password` |
 
 ### Verifying hub webhooks (merchant side)
 
@@ -767,7 +770,7 @@ internal/
   domain/                entities, value objects, business rules (no dependencies)
   usecase/               application services + ports (interfaces they need)
   gateway/               Gateway port, registry, shared HTTP helper
-    midtrans/ xendit/ doku/ tripay/ duitku/   one adapter per vendor
+    midtrans/ xendit/ doku/ tripay/ duitku/ ipaymu/ faspay/   one adapter per vendor
     testgw/              the built-in "test" provider
     gatewaytest/         fake gateway for tests
   storage/
@@ -797,7 +800,7 @@ plugins/                 WooCommerce gateway and Laravel package
 
 Further reading:
 
-- [docs/providers](docs/providers/README.md): setting up Midtrans, Xendit, DOKU, Tripay and Duitku
+- [docs/providers](docs/providers/README.md): setting up Midtrans, Xendit, DOKU, Tripay, Duitku, iPaymu and Faspay
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): layers, the dependency rule, SOLID in this codebase, and request flows
 - [docs/ADDING_A_GATEWAY.md](docs/ADDING_A_GATEWAY.md): a step-by-step guide to adding a vendor by hand
 - [sdk/README.md](sdk/README.md): client libraries and webhook verification in PHP, Node.js, Go and Python

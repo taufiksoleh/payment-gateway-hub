@@ -38,7 +38,7 @@ These hold for every step and decide what we do *not* build.
 | 5 ✅ | "Integration takes too long" | OpenAPI spec, SDKs, e-commerce plugins, merchant dashboard | L |
 | 6 ✅ | "Am I compliant?" | PDP data retention and erasure, audit log, SNAP readiness, KMS | M |
 | Console ✅ | "I'm not a developer; I just want to see my payments" | [Web console](#web-console) for merchants and operators, in three milestones alongside the phases | L |
-| — | "My gateway isn't supported" | More adapters, as demand appears (Tripay and Duitku ✅) | S each |
+| — | "My gateway isn't supported" | More adapters, as demand appears (Tripay, Duitku, iPaymu and Faspay ✅) | S each |
 
 Phases 1 and 2 are the core value of a hub: a single gateway can't fail over
 to its competitor, and it can't reconcile across providers. Phase 0 comes first
@@ -50,7 +50,7 @@ Built in November 2026. One item still needs people with vendor accounts.
 
 | Item | Status |
 |---|---|
-| Sandbox checks for every adapter | `make sandbox-test` built; **not yet run against live sandbox accounts** |
+| Sandbox checks for every adapter | `make sandbox-test` built for all seven vendors; **not yet run against live sandbox accounts**, which needs the vendor accounts of a merchant willing to run it |
 | `failure_reason` from provider responses | Done: Midtrans and Xendit codes mapped onto shared reasons |
 | Background refund reconciliation | Done: a refund whose answer was lost stays reserved and is resent with the same refund id until the vendor accepts it |
 | Require `Idempotency-Key` per merchant | Done: `PATCH /v1/settings` |
@@ -245,7 +245,7 @@ payments to the cheapest option leave money on the table.
 |---|---|
 | **OpenAPI 3 spec** and generated docs ✅ | Done: [docs/api/openapi.yaml](api/openapi.yaml), served at `/docs`, kept in step with the code by tests. Postman and Insomnia import the document directly |
 | **SDKs:** PHP first, then Node.js, Go and Python ✅ | Done: [sdk/](../sdk), standard library only, each with webhook signature verification checked against shared vectors, and tested in CI against a running hub in test mode |
-| **Plugins:** WooCommerce, then Laravel ✅ | Done: [plugins/](../plugins). The WooCommerce gateway is tested with stand-ins and a running hub, not yet in a live WordPress install; the Laravel package is tested with Testbench |
+| **Plugins:** WooCommerce, then Laravel ✅ | Done: [plugins/](../plugins). The WooCommerce gateway is tested with stand-ins and a running hub, and in a live WordPress 6 / WooCommerce 11 install (block and classic checkout, webhooks, refunds); the Laravel package is tested with Testbench |
 | **Web console** ✅ | Done: see [Web console](#web-console) below |
 | **Test mode** ✅ | Done: the built-in `test` provider and `POST /v1/payments/{id}/simulate` (paid, failed, expired, cancelled), magic amounts for outages and declines, and console buttons. Built into the hub rather than from the `dev/` mocks, so it needs no extra service |
 
@@ -401,12 +401,16 @@ Add adapters when merchants ask for them, following
 |---|---|
 | Tripay ✅ | Built in December 2026 from Tripay's docs: closed payments, callbacks, status. No refund API at Tripay. [Setup](providers/tripay.md) |
 | Duitku ✅ | Built in December 2026 from Duitku's docs, using its HMAC-SHA256 v2 signatures: inquiry, callbacks, status. No refund API at Duitku. [Setup](providers/duitku.md) |
-| iPaymu, Faspay | Candidates; check market share and API quality first |
+| iPaymu ✅ | Built in December 2026 from iPaymu's API v2 docs: direct payments (VA, QRIS, retail outlets), signed callbacks, status. No refund API at iPaymu. [Setup](providers/ipaymu.md) |
+| Faspay ✅ | Built in December 2026 from Faspay Debit's docs: post data, payment notifications with the acknowledgement Faspay expects, status inquiry. No refund API at Faspay Debit. [Setup](providers/faspay.md) |
 
-Like the first three adapters, Tripay and Duitku are tested against recorded
-responses and have `make sandbox-test` checks, but haven't been run against
-live sandbox accounts yet. Both take the notification URL with each payment,
-so the hub now passes `NotifyURL` to every adapter.
+Like the first three adapters, Tripay, Duitku, iPaymu and Faspay are tested
+against recorded responses and have `make sandbox-test` checks, but haven't
+been run against live sandbox accounts yet: that needs a merchant's own
+account at each vendor. Tripay, Duitku and iPaymu take the notification URL
+with each payment, so the hub passes `NotifyURL` to every adapter. Faspay
+wants a specific answer to its notifications, so adapters can implement
+`gateway.Acknowledger` to shape the webhook reply.
 
 ## Not planned
 

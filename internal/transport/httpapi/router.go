@@ -24,6 +24,7 @@ type PaymentUsecase interface {
 	Sync(ctx context.Context, merchantID, paymentID string) (*domain.Payment, error)
 	Refund(ctx context.Context, merchantID, paymentID string, in usecase.RefundInput) (*domain.Payment, error)
 	HandleWebhook(ctx context.Context, provider domain.Provider, merchantID string, req gateway.WebhookRequest) error
+	WebhookAck(provider domain.Provider, req gateway.WebhookRequest) any
 	ProviderHealth() []circuit.Status[usecase.ProviderKey]
 	ByStatusToken(ctx context.Context, token string) (*domain.Payment, error)
 	Stats(ctx context.Context, merchantID string, from, to time.Time) ([]usecase.PaymentStats, error)

@@ -143,13 +143,14 @@ func (h *handlers) providerWebhook(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, domain.ErrInvalidInput)
 		return
 	}
-	err = h.payments.HandleWebhook(r.Context(),
-		domain.Provider(r.PathValue("provider")),
-		r.PathValue("merchantID"),
-		gateway.WebhookRequest{Path: r.URL.Path, Headers: r.Header, Body: body},
-	)
-	if err != nil {
+	provider := domain.Provider(r.PathValue("provider"))
+	req := gateway.WebhookRequest{Path: r.URL.Path, Headers: r.Header, Body: body}
+	if err := h.payments.HandleWebhook(r.Context(), provider, r.PathValue("merchantID"), req); err != nil {
 		writeError(w, r, err)
+		return
+	}
+	if ack := h.payments.WebhookAck(provider, req); ack != nil {
+		writeJSON(w, http.StatusOK, ack)
 		return
 	}
 	// "success" is the answer Tripay expects; other vendors only need a 200.

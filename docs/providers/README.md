@@ -12,17 +12,19 @@ Setup guides:
 - [DOKU](doku.md)
 - [Tripay](tripay.md)
 - [Duitku](duitku.md)
+- [iPaymu](ipaymu.md)
+- [Faspay](faspay.md)
 
 ## At a glance
 
-| | Midtrans | Xendit | DOKU | Tripay | Duitku |
-|---|---|---|---|---|---|
-| Secrets the hub needs | `server_key` | `secret_key`, `callback_token` | `client_id`, `secret_key` | `api_key`, `private_key`, `merchant_code` | `merchant_code`, `api_key` |
-| Sandbox vs production | Separate keys and URLs | One URL; the key decides test or live | Separate keys and URLs | Separate keys and URLs | Separate projects and URLs |
-| How the customer pays | Account number, QR string, deep link or payment code from the API | Same as Midtrans | Always a hosted DOKU page (`redirect_url`) | Pay code or QR string, plus Tripay's checkout page | VA number or QR string, plus Duitku's payment page |
-| Webhook verification | SHA-512 `signature_key` in the body | `x-callback-token` header | HMAC-SHA256 `Signature` header covering the path | HMAC-SHA256 `X-Callback-Signature` header over the body | HMAC-SHA256 `signature` form field |
-| Notification URL | Dashboard | Dashboard | Dashboard | Sent with each payment | Sent with each payment |
-| Refunds through the hub | Cards, GoPay, ShopeePay, QRIS | E-wallets, QRIS | Not supported; use the DOKU dashboard | Not supported | Not supported |
+| | Midtrans | Xendit | DOKU | Tripay | Duitku | iPaymu | Faspay |
+|---|---|---|---|---|---|---|---|
+| Secrets the hub needs | `server_key` | `secret_key`, `callback_token` | `client_id`, `secret_key` | `api_key`, `private_key`, `merchant_code` | `merchant_code`, `api_key` | `va`, `api_key` | `merchant_id`, `merchant_name`, `user_id`, `password` |
+| Sandbox vs production | Separate keys and URLs | One URL; the key decides test or live | Separate keys and URLs | Separate keys and URLs | Separate projects and URLs | Separate keys and URLs | Separate keys and URLs |
+| How the customer pays | Account number, QR string, deep link or payment code from the API | Same as Midtrans | Always a hosted DOKU page (`redirect_url`) | Pay code or QR string, plus Tripay's checkout page | VA number or QR string, plus Duitku's payment page | VA number, payment code or QR string | VA number, plus Faspay's payment page for other channels |
+| Webhook verification | SHA-512 `signature_key` in the body | `x-callback-token` header | HMAC-SHA256 `Signature` header covering the path | HMAC-SHA256 `X-Callback-Signature` header over the body | HMAC-SHA256 `signature` form field | HMAC-SHA256 keyed with the VA, `signature` field or `X-Signature` header | SHA-1/MD5 `signature` field |
+| Notification URL | Dashboard | Dashboard | Dashboard | Sent with each payment | Sent with each payment | Sent with each payment | Registered by Faspay |
+| Refunds through the hub | Cards, GoPay, ShopeePay, QRIS | E-wallets, QRIS | Not supported; use the DOKU dashboard | Not supported | Not supported | Not supported | Not supported |
 
 Supported channels per provider are listed in the main [README](../../README.md#supported-channels).
 
@@ -44,9 +46,10 @@ Supported channels per provider are listed in the main [README](../../README.md#
    The response includes `webhook_path`, for example
    `/webhooks/midtrans/mch_123`.
 3. **Set the provider's notification URL** to `https://<hub><webhook_path>`.
-   Tripay and Duitku skip this step: the hub sends the URL with every
+   Tripay, Duitku and iPaymu skip this step: the hub sends the URL with every
    payment, built from `PUBLIC_URL`, which must be reachable from the
-   internet.
+   internet. Faspay has no per-payment URL: ask Faspay to register
+   `https://<hub><webhook_path>` for your merchant.
    Without it, payments stay `pending` until you call
    `POST /v1/payments/{id}/sync`.
 4. **Create a test payment** through the hub and pay it with the provider's
@@ -91,6 +94,8 @@ or the environment; vendors without keys are skipped.
 | `DOKU_SANDBOX_CLIENT_ID`, `DOKU_SANDBOX_SECRET_KEY` | DOKU sandbox dashboard → Integration → Credentials |
 | `TRIPAY_SANDBOX_API_KEY`, `TRIPAY_SANDBOX_PRIVATE_KEY`, `TRIPAY_SANDBOX_MERCHANT_CODE` | Tripay → Simulator → Merchant |
 | `DUITKU_SANDBOX_MERCHANT_CODE`, `DUITKU_SANDBOX_API_KEY` | sandbox.duitku.com → your project |
+| `IPAYMU_SANDBOX_VA`, `IPAYMU_SANDBOX_API_KEY` | sandbox.ipaymu.com → Integration |
+| `FASPAY_SANDBOX_MERCHANT_ID`, `FASPAY_SANDBOX_MERCHANT_NAME`, `FASPAY_SANDBOX_USER_ID`, `FASPAY_SANDBOX_PASSWORD` | Faspay's integration team |
 
 A failure prints the vendor's own error message, which shows exactly which
 field the adapter gets wrong.

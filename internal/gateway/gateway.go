@@ -48,6 +48,13 @@ type ChargeRequest struct {
 	Description string
 }
 
+// Acknowledger is implemented by adapters whose vendor expects a particular
+// JSON answer to a notification, rather than any 200. Acknowledge is called
+// only after the notification was handled (or validly ignored).
+type Acknowledger interface {
+	Acknowledge(req WebhookRequest) any
+}
+
 // Refunder is implemented by adapters whose provider supports API refunds.
 type Refunder interface {
 	Refund(ctx context.Context, cred domain.GatewayCredential, req RefundRequest) (*RefundResult, error)

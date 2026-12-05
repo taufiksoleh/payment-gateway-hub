@@ -595,10 +595,13 @@ paths:
         | `doku` | `client_id`, `secret_key` |
         | `tripay` | `api_key`, `private_key`, `merchant_code` |
         | `duitku` | `merchant_code`, `api_key` |
+        | `ipaymu` | `va`, `api_key` |
+        | `faspay` | `merchant_id`, `merchant_name`, `user_id`, `password` |
         | `test` | none (sandbox only) |
 
-        Tripay and Duitku take the notification URL with each payment, so
-        there is nothing to set in their dashboards.
+        Tripay, Duitku and iPaymu take the notification URL with each
+        payment, so there is nothing to set in their dashboards. Faspay
+        registers the URL (`webhook_path`) for you on its side.
       requestBody:
         required: true
         content:
@@ -1606,8 +1609,11 @@ paths:
         Midtrans SHA-512 `signature_key`, Xendit `x-callback-token` header,
         DOKU HMAC-SHA256 `Signature` header, Tripay HMAC-SHA256
         `X-Callback-Signature` header, Duitku HMAC-SHA256 `signature` form
-        field (Duitku posts `application/x-www-form-urlencoded`). Never rate
-        limited.
+        field (Duitku posts `application/x-www-form-urlencoded`), iPaymu
+        HMAC-SHA256 keyed with the VA in the `signature` field or
+        `X-Signature` header (form or JSON), Faspay SHA-1/MD5 `signature`
+        field. Faspay gets its own acknowledgement body (`response_code`
+        `00`) instead of the one below. Never rate limited.
       security: []
       parameters:
         - $ref: "#/components/parameters/ProviderPath"
@@ -1837,7 +1843,7 @@ components:
 
     Provider:
       type: string
-      enum: [doku, duitku, midtrans, test, tripay, xendit]
+      enum: [doku, duitku, faspay, ipaymu, midtrans, test, tripay, xendit]
     Environment:
       type: string
       enum: [sandbox, production]

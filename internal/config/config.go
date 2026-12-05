@@ -60,6 +60,9 @@ type Config struct {
 	MidtransSandboxURL string // MIDTRANS_SANDBOX_URL
 	XenditBaseURL      string // XENDIT_BASE_URL
 	DOKUSandboxURL     string // DOKU_SANDBOX_URL
+	// FaspayProductionURL replaces Faspay's production host, which Faspay's
+	// integration team confirms per merchant.
+	FaspayProductionURL string // FASPAY_PRODUCTION_URL
 }
 
 func Load() (Config, error) {
@@ -80,6 +83,8 @@ func Load() (Config, error) {
 		MidtransSandboxURL: os.Getenv("MIDTRANS_SANDBOX_URL"),
 		XenditBaseURL:      os.Getenv("XENDIT_BASE_URL"),
 		DOKUSandboxURL:     os.Getenv("DOKU_SANDBOX_URL"),
+
+		FaspayProductionURL: strings.TrimRight(os.Getenv("FASPAY_PRODUCTION_URL"), "/"),
 	}
 
 	var errs []error

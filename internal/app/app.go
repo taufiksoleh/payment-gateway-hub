@@ -19,6 +19,8 @@ import (
 	"github.com/taufiksoleh/payment-gateway-hub/internal/gateway"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/gateway/doku"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/gateway/duitku"
+	"github.com/taufiksoleh/payment-gateway-hub/internal/gateway/faspay"
+	"github.com/taufiksoleh/payment-gateway-hub/internal/gateway/ipaymu"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/gateway/midtrans"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/gateway/testgw"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/gateway/tripay"
@@ -72,6 +74,11 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		})),
 		m.Gateway(tripay.New(tripay.Options{HTTPClient: providerClient})),
 		m.Gateway(duitku.New(duitku.Options{HTTPClient: providerClient})),
+		m.Gateway(ipaymu.New(ipaymu.Options{HTTPClient: providerClient})),
+		m.Gateway(faspay.New(faspay.Options{
+			HTTPClient: providerClient,
+			Endpoints:  gateway.Endpoints{Production: cfg.FaspayProductionURL},
+		})),
 	}
 	if cfg.TestModeEnabled {
 		adapters = append(adapters, m.Gateway(testgw.New()))

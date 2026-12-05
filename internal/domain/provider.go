@@ -9,6 +9,8 @@ const (
 	ProviderDOKU     Provider = "doku"
 	ProviderTripay   Provider = "tripay"
 	ProviderDuitku   Provider = "duitku"
+	ProviderIPaymu   Provider = "ipaymu"
+	ProviderFaspay   Provider = "faspay"
 )
 
 type Environment string
