@@ -34,6 +34,13 @@ type actionJSON struct {
 	PaymentCode          string `json:"payment_code,omitempty"`
 }
 
+// providerAttemptJSON is how domain.ProviderAttempt is stored.
+type providerAttemptJSON struct {
+	Provider domain.Provider `json:"provider"`
+	Error    string          `json:"error"`
+	At       time.Time       `json:"at"`
+}
+
 // pendingRefundJSON is how domain.PendingRefund is stored.
 type pendingRefundJSON struct {
 	ID        string    `json:"id"`
@@ -45,23 +52,35 @@ type pendingRefundJSON struct {
 const paymentColumns = `id, merchant_id, order_id, provider, provider_ref, method, channel,
 	amount, currency, refunded_amount, status, failure_reason, description,
 	customer_name, customer_email, customer_phone, action,
-	expires_at, paid_at, created_at, updated_at, version, pending_refund_amount, pending_refunds`
+	expires_at, paid_at, created_at, updated_at, version, pending_refund_amount, pending_refunds,
+	provider_attempts`
 
-// encodeJSONColumns marshals the payment fields stored as JSON.
-func encodeJSONColumns(p *domain.Payment) (action, refunds []byte, err error) {
-	if action, err = json.Marshal(actionJSON(p.Action)); err != nil {
-		return nil, nil, err
+// jsonColumns holds the payment fields stored as JSON, encoded.
+type jsonColumns struct {
+	action, refunds, attempts []byte
+}
+
+func encodeJSONColumns(p *domain.Payment) (c jsonColumns, err error) {
+	if c.action, err = json.Marshal(actionJSON(p.Action)); err != nil {
+		return c, err
 	}
 	pending := make([]pendingRefundJSON, len(p.PendingRefunds))
 	for i, r := range p.PendingRefunds {
 		pending[i] = pendingRefundJSON(r)
 	}
-	refunds, err = json.Marshal(pending)
-	return action, refunds, err
+	if c.refunds, err = json.Marshal(pending); err != nil {
+		return c, err
+	}
+	attempts := make([]providerAttemptJSON, len(p.ProviderAttempts))
+	for i, a := range p.ProviderAttempts {
+		attempts[i] = providerAttemptJSON(a)
+	}
+	c.attempts, err = json.Marshal(attempts)
+	return c, err
 }
 
 func (r *PaymentRepo) Create(ctx context.Context, p *domain.Payment) error {
-	action, refunds, err := encodeJSONColumns(p)
+	cols, err := encodeJSONColumns(p)
 	if err != nil {
 		return err
 	}
@@ -71,11 +90,12 @@ func (r *PaymentRepo) Create(ctx context.Context, p *domain.Payment) error {
 	}
 	err = inTx(ctx, r.db, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO payments (`+paymentColumns+`)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)`,
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)`,
 			p.ID, p.MerchantID, p.OrderID, p.Provider, p.ProviderRef, p.Method, p.Channel,
 			p.Amount, p.Currency, p.RefundedAmount, p.Status, p.FailureReason, p.Description,
-			p.Customer.Name, p.Customer.Email, p.Customer.Phone, action,
-			nullTime(p.ExpiresAt), p.PaidAt, p.CreatedAt, p.UpdatedAt, p.Version, p.PendingRefundAmount, refunds,
+			p.Customer.Name, p.Customer.Email, p.Customer.Phone, cols.action,
+			nullTime(p.ExpiresAt), p.PaidAt, p.CreatedAt, p.UpdatedAt, p.Version, p.PendingRefundAmount, cols.refunds,
+			cols.attempts,
 		); err != nil {
 			return mapError(err)
 		}
@@ -93,7 +113,7 @@ var errStale = errors.New("stale version")
 // Update checks the version in the UPDATE statement itself, so only one of
 // two concurrent updates wins; the loser's events are rolled back with it.
 func (r *PaymentRepo) Update(ctx context.Context, p *domain.Payment) error {
-	action, refunds, err := encodeJSONColumns(p)
+	cols, err := encodeJSONColumns(p)
 	if err != nil {
 		return err
 	}
@@ -108,7 +128,7 @@ func (r *PaymentRepo) Update(ctx context.Context, p *domain.Payment) error {
 				pending_refund_amount = $11, pending_refunds = $12, version = version + 1
 			WHERE id = $1 AND version = $2`,
 			p.ID, p.Version, p.ProviderRef, p.RefundedAmount, p.Status, p.FailureReason,
-			action, nullTime(p.ExpiresAt), p.PaidAt, p.UpdatedAt, p.PendingRefundAmount, refunds,
+			cols.action, nullTime(p.ExpiresAt), p.PaidAt, p.UpdatedAt, p.PendingRefundAmount, cols.refunds,
 		)
 		if err != nil {
 			return mapError(err)
@@ -195,6 +215,7 @@ func scanPayment(row scanner) (*domain.Payment, error) {
 		p         domain.Payment
 		action    []byte
 		refunds   []byte
+		attempts  []byte
 		expiresAt sql.NullTime
 		paidAt    sql.NullTime
 	)
@@ -203,6 +224,7 @@ func scanPayment(row scanner) (*domain.Payment, error) {
 		&p.Amount, &p.Currency, &p.RefundedAmount, &p.Status, &p.FailureReason, &p.Description,
 		&p.Customer.Name, &p.Customer.Email, &p.Customer.Phone, &action,
 		&expiresAt, &paidAt, &p.CreatedAt, &p.UpdatedAt, &p.Version, &p.PendingRefundAmount, &refunds,
+		&attempts,
 	)
 	if err != nil {
 		return nil, mapError(err)
@@ -219,6 +241,13 @@ func scanPayment(row scanner) (*domain.Payment, error) {
 	}
 	for _, r := range pending {
 		p.PendingRefunds = append(p.PendingRefunds, domain.PendingRefund(r))
+	}
+	var tried []providerAttemptJSON
+	if err := json.Unmarshal(attempts, &tried); err != nil {
+		return nil, err
+	}
+	for _, a := range tried {
+		p.ProviderAttempts = append(p.ProviderAttempts, domain.ProviderAttempt(a))
 	}
 	p.ExpiresAt = expiresAt.Time // zero when NULL
 	p.PaidAt = timePtr(paidAt)

@@ -108,6 +108,10 @@ type Payment struct {
 	PendingRefundAmount int64           // sum reserved by refunds in flight at the provider
 	PendingRefunds      []PendingRefund // those refunds; empty for reservations made before refunds had ids
 
+	// ProviderAttempts lists providers that failed before Provider accepted
+	// the payment (failover). Empty when the first provider succeeded.
+	ProviderAttempts []ProviderAttempt
+
 	Status        Status
 	FailureReason string
 	Description   string
@@ -124,6 +128,13 @@ type Payment struct {
 	Version int64
 
 	events []PaymentEvent
+}
+
+// ProviderAttempt is a provider that failed to create the payment.
+type ProviderAttempt struct {
+	Provider Provider
+	Error    string
+	At       time.Time
 }
 
 // PendingRefund is a refund sent to the provider whose outcome isn't recorded

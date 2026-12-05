@@ -9,25 +9,34 @@ import (
 )
 
 type Payment struct {
-	ID             string     `json:"id"`
-	OrderID        string     `json:"order_id"`
-	Provider       string     `json:"provider"`
-	ProviderRef    string     `json:"provider_ref,omitempty"`
-	Method         string     `json:"method"`
-	Channel        string     `json:"channel"`
-	Amount         int64      `json:"amount"`
-	Currency       string     `json:"currency"`
-	RefundedAmount int64      `json:"refunded_amount"`
-	PendingRefund  int64      `json:"pending_refund_amount,omitempty"`
-	Status         string     `json:"status"`
-	FailureReason  string     `json:"failure_reason,omitempty"`
-	Description    string     `json:"description,omitempty"`
-	Customer       *Customer  `json:"customer,omitempty"`
-	Action         Action     `json:"action"`
-	ExpiresAt      *time.Time `json:"expires_at,omitempty"`
-	PaidAt         *time.Time `json:"paid_at,omitempty"`
-	CreatedAt      time.Time  `json:"created_at"`
-	UpdatedAt      time.Time  `json:"updated_at"`
+	ID             string `json:"id"`
+	OrderID        string `json:"order_id"`
+	Provider       string `json:"provider"`
+	ProviderRef    string `json:"provider_ref,omitempty"`
+	Method         string `json:"method"`
+	Channel        string `json:"channel"`
+	Amount         int64  `json:"amount"`
+	Currency       string `json:"currency"`
+	RefundedAmount int64  `json:"refunded_amount"`
+	PendingRefund  int64  `json:"pending_refund_amount,omitempty"`
+	// ProviderAttempts lists providers that failed before Provider took the
+	// payment (failover).
+	ProviderAttempts []ProviderAttempt `json:"provider_attempts,omitempty"`
+	Status           string            `json:"status"`
+	FailureReason    string            `json:"failure_reason,omitempty"`
+	Description      string            `json:"description,omitempty"`
+	Customer         *Customer         `json:"customer,omitempty"`
+	Action           Action            `json:"action"`
+	ExpiresAt        *time.Time        `json:"expires_at,omitempty"`
+	PaidAt           *time.Time        `json:"paid_at,omitempty"`
+	CreatedAt        time.Time         `json:"created_at"`
+	UpdatedAt        time.Time         `json:"updated_at"`
+}
+
+type ProviderAttempt struct {
+	Provider string    `json:"provider"`
+	Error    string    `json:"error"`
+	At       time.Time `json:"at"`
 }
 
 type Customer struct {
@@ -65,6 +74,9 @@ func FromPayment(p domain.Payment) Payment {
 		PaidAt:         p.PaidAt,
 		CreatedAt:      p.CreatedAt,
 		UpdatedAt:      p.UpdatedAt,
+	}
+	for _, a := range p.ProviderAttempts {
+		out.ProviderAttempts = append(out.ProviderAttempts, ProviderAttempt{Provider: string(a.Provider), Error: a.Error, At: a.At})
 	}
 	if p.Customer != (domain.Customer{}) {
 		c := Customer(p.Customer)

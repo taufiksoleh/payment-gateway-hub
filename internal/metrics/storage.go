@@ -29,6 +29,9 @@ func (r *instrumentedPayments) Create(ctx context.Context, p *domain.Payment) er
 		return err
 	}
 	r.m.paymentsCreated.WithLabelValues(string(p.Provider), string(p.Method)).Inc()
+	for _, a := range p.ProviderAttempts {
+		r.m.failovers.WithLabelValues(string(a.Provider), string(p.Provider)).Inc()
+	}
 	r.countEvents(p.Provider, events)
 	return nil
 }

@@ -189,6 +189,25 @@ func TestRepositories(t *testing.T) {
 		storagetest.RunPendingRefundsContract(t, payments, m.ID, "pay_rfd_"+suffix+"_")
 	})
 
+	t.Run("routing contract", func(t *testing.T) {
+		storagetest.RunRoutingContract(t, postgres.NewRoutingRepo(db), m.ID)
+	})
+
+	t.Run("provider attempts round trip", func(t *testing.T) {
+		p, _ := domain.NewPayment(domain.NewPaymentParams{
+			ID: "pay_attempts_" + suffix, MerchantID: m.ID, OrderID: "attempts-" + suffix,
+			Provider: domain.ProviderXendit, Method: domain.MethodQRIS, Channel: domain.ChannelQRIS, Amount: 1000,
+		}, now)
+		p.ProviderAttempts = []domain.ProviderAttempt{{Provider: domain.ProviderMidtrans, Error: "http 503", At: now}}
+		if err := payments.Create(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+		got, err := payments.FindByID(ctx, p.ID)
+		if err != nil || len(got.ProviderAttempts) != 1 || got.ProviderAttempts[0] != p.ProviderAttempts[0] {
+			t.Fatalf("got %+v, %v", got.ProviderAttempts, err)
+		}
+	})
+
 	t.Run("order claims contract", func(t *testing.T) {
 		storagetest.RunOrderClaimsContract(t, postgres.NewOrderClaims(db), m.ID, "order-claim-"+suffix)
 	})

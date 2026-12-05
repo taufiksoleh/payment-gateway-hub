@@ -22,6 +22,7 @@ import (
 	"github.com/taufiksoleh/payment-gateway-hub/internal/metrics"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/notify"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/outbox"
+	"github.com/taufiksoleh/payment-gateway-hub/internal/platform/circuit"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/platform/logging"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/platform/ratelimit"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/platform/ratelimit/redislimit"
@@ -79,11 +80,15 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	}
 	a.dispatcher = notify.NewDispatcher(m.Outbox(repos.outbox), repos.merchants, notify.NewSender(nil), log)
 
+	health := circuit.New[usecase.ProviderKey](cfg.ProviderFailureThreshold, cfg.ProviderCooldown)
+	m.WatchProviderHealth(health, time.Now)
 	a.payments = usecase.NewPaymentService(usecase.PaymentServiceDeps{
 		Payments: m.Payments(repos.payments),
 		Claims:   repos.orderClaims,
 		Creds:    repos.creds,
 		Gateways: gateways,
+		Routing:  repos.routing,
+		Health:   health,
 		Logger:   log,
 	})
 
@@ -94,6 +99,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 			Keys:      repos.apiKeys,
 			Creds:     repos.creds,
 			Gateways:  gateways,
+			Routing:   repos.routing,
 		}),
 		Webhooks:    usecase.NewWebhookService(repos.webhooks),
 		Providers:   gateways.Providers(),
@@ -124,6 +130,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 type repositories struct {
 	payments    usecase.PaymentRepository
 	orderClaims usecase.OrderClaims
+	routing     usecase.RoutingRepository
 	merchants   usecase.MerchantRepository
 	apiKeys     usecase.APIKeyRepository
 	creds       usecase.CredentialRepository
@@ -139,6 +146,7 @@ func (a *App) openStorage(ctx context.Context) (*repositories, error) {
 		return &repositories{
 			payments:    memory.NewPaymentRepo(ob),
 			orderClaims: memory.NewOrderClaims(),
+			routing:     memory.NewRoutingRepo(),
 			merchants:   memory.NewMerchantRepo(),
 			apiKeys:     memory.NewAPIKeyRepo(),
 			creds:       memory.NewCredentialRepo(),
@@ -169,6 +177,7 @@ func (a *App) openStorage(ctx context.Context) (*repositories, error) {
 	return &repositories{
 		payments:    postgres.NewPaymentRepo(db, notify.EncodeEvent),
 		orderClaims: postgres.NewOrderClaims(db),
+		routing:     postgres.NewRoutingRepo(db),
 		merchants:   postgres.NewMerchantRepo(db),
 		apiKeys:     postgres.NewAPIKeyRepo(db),
 		creds:       postgres.NewCredentialRepo(db, cipher),

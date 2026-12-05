@@ -16,6 +16,7 @@ type MerchantService struct {
 	keys      APIKeyRepository
 	creds     CredentialRepository
 	gateways  GatewayResolver
+	routing   RoutingRepository
 	now       func() time.Time
 }
 
@@ -24,6 +25,7 @@ type MerchantServiceDeps struct {
 	Keys      APIKeyRepository
 	Creds     CredentialRepository
 	Gateways  GatewayResolver
+	Routing   RoutingRepository
 	Now       func() time.Time // optional
 }
 
@@ -36,6 +38,7 @@ func NewMerchantService(d MerchantServiceDeps) *MerchantService {
 		keys:      d.Keys,
 		creds:     d.Creds,
 		gateways:  d.Gateways,
+		routing:   d.Routing,
 		now:       d.Now,
 	}
 }
@@ -128,4 +131,26 @@ func (s *MerchantService) UpdateSettings(ctx context.Context, merchantID string,
 		return nil, err
 	}
 	return m, nil
+}
+
+func (s *MerchantService) Routing(ctx context.Context, merchantID string) (domain.Routing, error) {
+	return s.routing.Find(ctx, merchantID)
+}
+
+// SaveRouting replaces the merchant's routing rules. Providers must exist in
+// this hub, but needn't be connected yet: unconnected ones are skipped when
+// payments are routed.
+func (s *MerchantService) SaveRouting(ctx context.Context, merchantID string, r domain.Routing) (domain.Routing, error) {
+	known := func(p domain.Provider) bool {
+		_, err := s.gateways.Get(p)
+		return err == nil
+	}
+	if err := r.Validate(known); err != nil {
+		return domain.Routing{}, err
+	}
+	r.UpdatedAt = s.now()
+	if err := s.routing.Save(ctx, merchantID, r); err != nil {
+		return domain.Routing{}, err
+	}
+	return r, nil
 }

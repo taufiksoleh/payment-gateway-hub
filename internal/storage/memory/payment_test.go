@@ -18,3 +18,7 @@ func TestPendingRefundsContract(t *testing.T) {
 func TestOrderClaimsContract(t *testing.T) {
 	storagetest.RunOrderClaimsContract(t, memory.NewOrderClaims(), "mch_a", "order-1")
 }
+
+func TestRoutingContract(t *testing.T) {
+	storagetest.RunRoutingContract(t, memory.NewRoutingRepo(), "mch_a")
+}

@@ -29,6 +29,8 @@ merchant's own vendor account.
 - `Idempotency-Key` header on payment and refund creation, so client retries never charge or refund twice
 - Rate limiting per merchant, per client IP and on admin endpoints, with standard `RateLimit-*` headers
 - API key rotation without downtime: old keys keep working through a grace period
+- Routing rules per merchant with automatic failover: when a gateway errors or times out, the payment is created at the next one
+- Provider health: gateway channels that keep failing are tried last until they recover
 - Prometheus metrics on a separate port: HTTP, providers, payments, webhook delivery and backlog, rate limits
 - Plain Go: standard library router, `database/sql`, `log/slog`. One external dependency (pgx)
 
@@ -45,6 +47,40 @@ merchant's own vendor account.
 
 ¹ Mandiri bill payment: the customer pays with `action.biller_code` (company
 code) and `action.virtual_account_number` (bill key).
+
+### Routing and failover
+
+Leave `provider` out of `POST /v1/payments` and the hub picks the vendor from
+your routing rules. If that vendor fails, the next one is tried:
+
+```bash
+curl -s -X PUT localhost:8080/v1/routing -H "Authorization: Bearer $API_KEY" -d '{
+  "rules": [
+    {"method": "qris", "providers": ["xendit", "midtrans"]},
+    {"min_amount": 10000000, "providers": ["doku"]}
+  ],
+  "default": ["midtrans", "xendit"]
+}'
+```
+
+- **Matching:** the first rule matching the payment's `method`, `channel`,
+  `min_amount` and `max_amount` (all optional, inclusive) wins. If none
+  matches, `default` applies. Vendors you haven't connected are skipped.
+- **Failover:** an error, timeout or unsupported channel at one vendor moves
+  on to the next. The payment then lists the vendors that failed in
+  `provider_attempts`. A problem with your own input, such as a missing phone
+  number for OVO, is returned at once.
+- **Explicit `provider`:** only that vendor is used, with no failover.
+- **Health:**
+  - **When a channel is skipped:** after `PROVIDER_FAILURE_THRESHOLD`
+    timeouts or 5xx answers in a row (default 5), it is tried last for
+    `PROVIDER_COOLDOWN` (default 30s).
+  - **Recovery:** the next payment after the cooldown probes it again.
+  - **Where to see it:** `GET /v1/providers/health` and the
+    `hub_provider_circuit_open` metric.
+- **Why failing over after a timeout is safe:** the vendor that timed out may
+  still have opened the payment. The customer never sees its payment
+  instructions, so it can't be paid, and it expires.
 
 ### Failure reasons
 
@@ -190,6 +226,9 @@ code and the webhook you receive. A running hub serves it too:
 | GET | `/v1/api-keys` | API key | Your API keys and their status |
 | POST | `/v1/api-keys/rotate` | API key | New key, old keys expire after a grace period |
 | DELETE | `/v1/api-keys/{id}` | API key | Revoke a key immediately |
+| GET | `/v1/routing` | API key | Your routing rules |
+| PUT | `/v1/routing` | API key | Replace your routing rules |
+| GET | `/v1/providers/health` | API key | Vendor channels with recent failures |
 | GET | `/v1/settings` | API key | Your settings |
 | PATCH | `/v1/settings` | API key | Change settings (`require_idempotency_key`) |
 | GET | `/v1/gateways` | API key | List connected vendors |
@@ -408,6 +447,8 @@ them; keep 9090 on your internal network. Set `METRICS_ADDR=off` to disable.
 | `hub_provider_requests_total` / `hub_provider_request_duration_seconds` | `provider`, `operation`, `outcome` | Provider outages and slowness |
 | `hub_provider_webhooks_total` | `provider`, `outcome` | Notifications received; `invalid_signature` spikes mean misconfigured keys |
 | `hub_payments_created_total` | `provider`, `method` | Payment volume |
+| `hub_payment_failovers_total` | `failed_provider`, `provider` | Payments moved to another vendor because one failed |
+| `hub_provider_circuit_open` | `provider`, `method`, `channel` | 1 while a vendor channel is skipped after repeated failures |
 | `hub_payment_events_total` | `provider`, `type` | Status changes (`payment.paid`, `payment.refunded`, …) |
 | `hub_webhook_deliveries_total` | `outcome` (`delivered`, `failed`, `dead`) | Merchant webhook health |
 | `hub_webhook_outbox_messages` | `state` (`pending`, `dead`) | Backlog size |
@@ -512,5 +553,6 @@ This is a solid foundation, not yet production-certified. Before going live:
 - **Refund retries depend on vendor idempotency.** Midtrans accepts a resent `refund_key` for 7 days; a refund still unresolved after that needs a manual check. Reservations made before this version have no refund id and also need a manual check.
 - **`Idempotency-Key` is optional by default.** A client that retries a refund *without* it can refund again, up to the amount still refundable. Turn on `require_idempotency_key` to prevent that.
 - **Midtrans cards** need client-side tokenization (Snap/JS) and are not supported.
+- **Provider health is per instance.** Each hub instance learns about outages from its own traffic.
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) for what comes next.

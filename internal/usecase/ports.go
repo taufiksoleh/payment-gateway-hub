@@ -9,6 +9,7 @@ import (
 	"github.com/taufiksoleh/payment-gateway-hub/internal/domain"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/gateway"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/outbox"
+	"github.com/taufiksoleh/payment-gateway-hub/internal/platform/circuit"
 )
 
 type PaymentRepository interface {
@@ -75,6 +76,29 @@ type CredentialRepository interface {
 	Find(ctx context.Context, merchantID string, p domain.Provider) (*domain.GatewayCredential, error)
 	List(ctx context.Context, merchantID string) ([]domain.GatewayCredential, error)
 	Delete(ctx context.Context, merchantID string, p domain.Provider) error
+}
+
+// RoutingRepository stores each merchant's routing rules.
+type RoutingRepository interface {
+	// Find returns an empty Routing when the merchant has saved none.
+	Find(ctx context.Context, merchantID string) (domain.Routing, error)
+	Save(ctx context.Context, merchantID string, r domain.Routing) error
+}
+
+// ProviderKey identifies one provider channel for health tracking: an outage
+// often hits one channel (QRIS) and not the others.
+type ProviderKey struct {
+	Provider domain.Provider
+	Method   domain.Method
+	Channel  domain.Channel
+}
+
+// ProviderHealth is a circuit breaker per provider channel.
+type ProviderHealth interface {
+	// Allow is false while the channel's circuit is open.
+	Allow(key ProviderKey, now time.Time) bool
+	Record(key ProviderKey, ok bool, now time.Time)
+	Snapshot(now time.Time) []circuit.Status[ProviderKey]
 }
 
 type GatewayResolver interface {

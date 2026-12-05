@@ -17,8 +17,10 @@ import (
 	"github.com/taufiksoleh/payment-gateway-hub/internal/gateway/gatewaytest"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/notify"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/outbox"
+	"github.com/taufiksoleh/payment-gateway-hub/internal/platform/circuit"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/platform/ratelimit"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/storage/memory"
+	"github.com/taufiksoleh/payment-gateway-hub/internal/usecase"
 )
 
 func TestHTTP_LabelsByRoutePattern(t *testing.T) {
@@ -190,5 +192,38 @@ func TestHandler_ServesPrometheusText(t *testing.T) {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("metrics output lacks %s", want)
 		}
+	}
+}
+
+func TestPayments_CountsFailovers(t *testing.T) {
+	m := New()
+	repo := m.Payments(memory.NewPaymentRepo(nil))
+	p, _ := domain.NewPayment(domain.NewPaymentParams{
+		ID: "pay_1", MerchantID: "m", OrderID: "o", Provider: domain.ProviderXendit,
+		Method: domain.MethodQRIS, Channel: domain.ChannelQRIS, Amount: 1000,
+	}, time.Now())
+	p.ProviderAttempts = []domain.ProviderAttempt{{Provider: domain.ProviderMidtrans, Error: "http 503"}}
+	if err := repo.Create(context.Background(), p); err != nil {
+		t.Fatal(err)
+	}
+	if got := testutil.ToFloat64(m.failovers.WithLabelValues("midtrans", "xendit")); got != 1 {
+		t.Fatalf("failovers = %v, want 1", got)
+	}
+}
+
+func TestWatchProviderHealth_ExportsCircuits(t *testing.T) {
+	m := New()
+	now := time.Now()
+	h := circuit.New[usecase.ProviderKey](1, time.Minute)
+	h.Record(usecase.ProviderKey{Provider: "xendit", Method: domain.MethodQRIS, Channel: domain.ChannelQRIS}, false, now)
+	m.WatchProviderHealth(h, func() time.Time { return now })
+
+	expected := `
+# HELP hub_provider_circuit_open 1 while routing skips a provider channel after repeated timeouts or 5xx answers.
+# TYPE hub_provider_circuit_open gauge
+hub_provider_circuit_open{channel="qris",method="qris",provider="xendit"} 1
+`
+	if err := testutil.GatherAndCompare(m.registry, strings.NewReader(expected), "hub_provider_circuit_open"); err != nil {
+		t.Fatal(err)
 	}
 }

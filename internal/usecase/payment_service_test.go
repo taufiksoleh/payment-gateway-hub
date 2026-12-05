@@ -12,6 +12,7 @@ import (
 	"github.com/taufiksoleh/payment-gateway-hub/internal/gateway"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/gateway/gatewaytest"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/notify"
+	"github.com/taufiksoleh/payment-gateway-hub/internal/platform/circuit"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/storage/memory"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/usecase"
 )
@@ -19,12 +20,17 @@ import (
 const fakeProvider domain.Provider = "fake"
 
 type fixture struct {
-	payments *usecase.PaymentService
-	fake     *gatewaytest.Fake
-	outbox   *memory.Outbox // merchant notifications land here
-	merchant *domain.Merchant
-	clock    *clock
+	payments  *usecase.PaymentService
+	merchants *usecase.MerchantService
+	fake      *gatewaytest.Fake
+	outbox    *memory.Outbox // merchant notifications land here
+	merchant  *domain.Merchant
+	clock     *clock
 }
+
+// failureThreshold is the fixture's circuit threshold: two timeouts in a row
+// take a provider channel out of routing.
+const failureThreshold = 2
 
 // clock is the service's time source; tests move it forward.
 type clock struct {
@@ -76,19 +82,23 @@ func setupWithRepo(t *testing.T, newRepo func(*memory.Outbox) usecase.PaymentRep
 	merchantRepo := memory.NewMerchantRepo()
 	credRepo := memory.NewCredentialRepo()
 
+	routing := memory.NewRoutingRepo()
 	merchants := usecase.NewMerchantService(usecase.MerchantServiceDeps{
-		Merchants: merchantRepo, Keys: memory.NewAPIKeyRepo(), Creds: credRepo, Gateways: registry,
+		Merchants: merchantRepo, Keys: memory.NewAPIKeyRepo(), Creds: credRepo, Gateways: registry, Routing: routing,
 	})
 	reg, err := merchants.Register(ctx, usecase.RegisterMerchantInput{Name: "Toko", WebhookURL: "https://toko.example/hook"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := merchants.SaveCredential(ctx, reg.Merchant.ID, usecase.SaveCredentialInput{
-		Provider:    fakeProvider,
-		Environment: domain.EnvironmentSandbox,
-		Secrets:     map[string]string{"token": "s3cret"},
-	}); err != nil {
-		t.Fatal(err)
+	// Connect every registered gateway, so routing tests can use them all.
+	for _, g := range gw {
+		if _, err := merchants.SaveCredential(ctx, reg.Merchant.ID, usecase.SaveCredentialInput{
+			Provider:    g.Provider(),
+			Environment: domain.EnvironmentSandbox,
+			Secrets:     map[string]string{"token": "s3cret"},
+		}); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	clk := &clock{t: time.Now()}
@@ -97,9 +107,11 @@ func setupWithRepo(t *testing.T, newRepo func(*memory.Outbox) usecase.PaymentRep
 		Claims:   memory.NewOrderClaims(),
 		Creds:    credRepo,
 		Gateways: registry,
+		Routing:  routing,
+		Health:   circuit.New[usecase.ProviderKey](failureThreshold, time.Minute),
 		Now:      clk.now,
 	})
-	return &fixture{payments: payments, fake: fake, outbox: ob, merchant: reg.Merchant, clock: clk}
+	return &fixture{payments: payments, merchants: merchants, fake: fake, outbox: ob, merchant: reg.Merchant, clock: clk}
 }
 
 func createInput(orderID string) usecase.CreatePaymentInput {

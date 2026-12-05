@@ -31,7 +31,7 @@ These hold for every step and decide what we do *not* build.
 | Phase | Merchant problem | Main deliverables | Size |
 |---|---|---|---|
 | 0 ✅ | "Can I trust this in production?" | Sandbox verification, failure reasons, refund reconciliation, Redis limiter | M |
-| 1 | "A gateway outage costs me sales" | Multi-provider failover, health tracking, routing rules | L |
+| 1 ✅ | "A gateway outage costs me sales" | Multi-provider failover, health tracking, routing rules | L |
 | 2 | "I can't tell where my money is" | Settlement import, automatic reconciliation, fee tracking, exports | L |
 | 3 | "My customers want to pay differently" | Payment links, hosted checkout, recurring payments | L |
 | 4 | "Fees eat my margin" | Fee tables, cost-aware routing, QRIS zero-MDR routing | M |
@@ -59,7 +59,23 @@ Built in November 2026. One item still needs people with vendor accounts.
 | Midtrans Mandiri bill payment (`echannel`) | Done |
 | CI builds and scans the Docker image | Done: Trivy on every push, image pushed to ghcr.io on `v*` tags |
 
-## Phase 1: never lose a sale to an outage
+## Phase 1: never lose a sale to an outage ✅
+
+Built in December 2026: provider health with a circuit breaker per channel,
+failover on create, and routing rules per merchant (`PUT /v1/routing`).
+
+| Left for later | Why |
+|---|---|
+| Success-rate routing (item 4) | Waits for real traffic to compare against |
+| Shared health across instances | Each instance tracks its own; a Redis-backed `ProviderHealth` would share it |
+
+What we decided while building it:
+- **Failover after a timeout:** it's allowed after all. The provider that
+  timed out may have opened a payment, but the customer never sees its
+  payment instructions, so it can't be paid and simply expires.
+- **Explicit provider:** a payment that names its provider never fails over.
+
+The original plan follows.
 
 **Problem.** Gateways do go down. Xendit's status page, for example, recorded
 a QR payments disruption in Indonesia in May 2026. With one gateway, every

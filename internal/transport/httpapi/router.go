@@ -13,6 +13,7 @@ import (
 	"github.com/taufiksoleh/payment-gateway-hub/internal/gateway"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/idempotency"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/outbox"
+	"github.com/taufiksoleh/payment-gateway-hub/internal/platform/circuit"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/usecase"
 )
 
@@ -23,6 +24,7 @@ type PaymentUsecase interface {
 	Sync(ctx context.Context, merchantID, paymentID string) (*domain.Payment, error)
 	Refund(ctx context.Context, merchantID, paymentID string, in usecase.RefundInput) (*domain.Payment, error)
 	HandleWebhook(ctx context.Context, provider domain.Provider, merchantID string, req gateway.WebhookRequest) error
+	ProviderHealth() []circuit.Status[usecase.ProviderKey]
 }
 
 type MerchantUsecase interface {
@@ -36,6 +38,8 @@ type MerchantUsecase interface {
 	ListCredentials(ctx context.Context, merchantID string) ([]domain.GatewayCredential, error)
 	DeleteCredential(ctx context.Context, merchantID string, p domain.Provider) error
 	UpdateSettings(ctx context.Context, merchantID string, in usecase.MerchantSettings) (*domain.Merchant, error)
+	Routing(ctx context.Context, merchantID string) (domain.Routing, error)
+	SaveRouting(ctx context.Context, merchantID string, r domain.Routing) (domain.Routing, error)
 }
 
 type WebhookUsecase interface {
@@ -91,6 +95,10 @@ func NewRouter(d Deps) http.Handler {
 
 	mux.Handle("GET /v1/settings", merchant(h.getSettings))
 	mux.Handle("PATCH /v1/settings", merchant(h.updateSettings))
+
+	mux.Handle("GET /v1/routing", merchant(h.getRouting))
+	mux.Handle("PUT /v1/routing", merchant(h.saveRouting))
+	mux.Handle("GET /v1/providers/health", merchant(h.providerHealth))
 
 	mux.Handle("GET /v1/gateways", merchant(h.listGateways))
 	mux.Handle("PUT /v1/gateways/{provider}", merchant(h.saveGateway))

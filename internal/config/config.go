@@ -31,6 +31,11 @@ type Config struct {
 	TrustProxy              bool   // TRUST_PROXY, false
 	RedisURL                string // REDIS_URL; when set, rate limits are shared by all instances
 
+	// A provider channel is skipped by routing for ProviderCooldown after
+	// ProviderFailureThreshold consecutive timeouts or 5xx answers.
+	ProviderFailureThreshold int           // PROVIDER_FAILURE_THRESHOLD, 5
+	ProviderCooldown         time.Duration // PROVIDER_COOLDOWN, 30s
+
 	// Provider base URL overrides, for staging proxies or the local mocks.
 	// Empty keeps the provider's real URL.
 	MidtransSandboxURL string // MIDTRANS_SANDBOX_URL
@@ -62,6 +67,14 @@ func Load() (Config, error) {
 		errs = append(errs, fmt.Errorf("SHUTDOWN_TIMEOUT: %w", err))
 	}
 	cfg.ShutdownTimeout = timeout
+
+	cfg.ProviderFailureThreshold = getInt("PROVIDER_FAILURE_THRESHOLD", 5, &errs)
+	if cfg.ProviderFailureThreshold == 0 {
+		errs = append(errs, errors.New("PROVIDER_FAILURE_THRESHOLD: must be at least 1"))
+	}
+	if cfg.ProviderCooldown, err = time.ParseDuration(getEnv("PROVIDER_COOLDOWN", "30s")); err != nil || cfg.ProviderCooldown <= 0 {
+		errs = append(errs, fmt.Errorf("PROVIDER_COOLDOWN: must be a positive duration such as 30s"))
+	}
 
 	cfg.DBMaxOpenConns = getInt("DB_MAX_OPEN_CONNS", 20, &errs)
 	cfg.DBMaxIdleConns = getInt("DB_MAX_IDLE_CONNS", 5, &errs)

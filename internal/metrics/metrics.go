@@ -29,6 +29,7 @@ type Metrics struct {
 
 	paymentsCreated *prometheus.CounterVec
 	paymentEvents   *prometheus.CounterVec
+	failovers       *prometheus.CounterVec
 
 	webhookDeliveries *prometheus.CounterVec
 
@@ -69,6 +70,10 @@ func New() *Metrics {
 			Namespace: namespace, Name: "payment_events_total",
 			Help: "Saved payment status changes, e.g. payment.paid.",
 		}, []string{"provider", "type"}),
+		failovers: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: namespace, Name: "payment_failovers_total",
+			Help: "Payments created at another provider because one failed.",
+		}, []string{"failed_provider", "provider"}),
 
 		webhookDeliveries: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Namespace: namespace, Name: "webhook_deliveries_total",
@@ -86,7 +91,7 @@ func New() *Metrics {
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 		m.httpRequests, m.httpDuration,
 		m.providerRequests, m.providerDuration, m.providerWebhooks,
-		m.paymentsCreated, m.paymentEvents,
+		m.paymentsCreated, m.paymentEvents, m.failovers,
 		m.webhookDeliveries,
 		m.rateLimited,
 	)

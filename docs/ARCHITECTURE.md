@@ -262,7 +262,8 @@ behind a load balancer:
 | Webhook delivery | Every instance runs a dispatcher. `FOR UPDATE SKIP LOCKED` plus a lease hands each message to one of them. |
 | Connections | Set `DB_MAX_OPEN_CONNS` and `DB_MAX_IDLE_CONNS` per instance. Keep instances × max open below PostgreSQL's `max_connections`. |
 | Payment updates | Optimistic locking and idempotency keys live in the database, so they hold across instances. |
-| Rate limits | Buckets are per process. With N instances each key gets N times the limit, unless `ratelimit.Limiter` is backed by a shared store. |
+| Rate limits | Shared through Redis when `REDIS_URL` is set; otherwise per process, so N instances allow N times each limit. |
+| Provider health | Circuit breakers are per process: each instance learns about outages from its own traffic. |
 
 ## Request flows
 
@@ -273,11 +274,13 @@ POST /v1/payments
   httpapi.createPayment           decode JSON → usecase.CreatePaymentInput
   └─ PaymentService.Create
        ├─ repo.FindByOrderID      idempotency: return existing if found
+       ├─ candidates              explicit provider, or routing.Find → ordered providers,
+       │                          minus unconnected ones; open circuits (health) last
        ├─ domain.NewPayment       validate
-       ├─ registry.Get(provider)  pick adapter
-       ├─ creds.Find              merchant's vendor keys (decrypted by repo)
-       ├─ gateway.CreatePayment   vendor API call
-       └─ repo.Create             save with provider ref + action
+       ├─ claims.Claim(order_id)  one create per order at a time
+       ├─ gateway.CreatePayment   per candidate until one succeeds (failover);
+       │                          health.Record on success, timeout or 5xx
+       └─ repo.Create             save with provider ref, action, provider_attempts
   ← 201 dto.Payment               includes action (VA number / QR / URL)
 ```
 

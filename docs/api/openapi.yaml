@@ -293,6 +293,73 @@ paths:
         "422": { $ref: "#/components/responses/InvalidInput" }
         "429": { $ref: "#/components/responses/RateLimited" }
 
+  /v1/routing:
+    get:
+      tags: [Gateways]
+      operationId: getRouting
+      summary: Get your routing rules
+      responses:
+        "200":
+          description: Your rules; empty lists if you have saved none.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Routing" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+    put:
+      tags: [Gateways]
+      operationId: saveRouting
+      summary: Replace your routing rules
+      description: |
+        Decides which vendors handle payments created without `provider`.
+        The first rule matching the payment's method, channel and amount
+        gives the vendors to try, in order; if none matches, `default` is
+        used. Vendors you haven't connected are skipped.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SaveRoutingRequest" }
+            example:
+              rules:
+                - { method: qris, providers: [xendit, midtrans] }
+                - { min_amount: 10000000, providers: [doku] }
+              default: [midtrans, xendit]
+      responses:
+        "200":
+          description: The saved rules.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Routing" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /v1/providers/health:
+    get:
+      tags: [Gateways]
+      operationId: getProviderHealth
+      summary: Vendor channels with recent failures
+      description: |
+        A channel enters this list after a timeout or 5xx answer and leaves it
+        on its next success. After several in a row its circuit opens and
+        routing tries it last until `open_until`. Health is tracked per hub
+        instance and across all merchants.
+      responses:
+        "200":
+          description: Channels with recent failures; empty when all are healthy.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [channels]
+                properties:
+                  channels:
+                    type: array
+                    items: { $ref: "#/components/schemas/ProviderHealth" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
   /v1/gateways:
     get:
       tags: [Gateways]
@@ -380,9 +447,15 @@ paths:
       operationId: createPayment
       summary: Create a payment
       description: |
-        Opens a payment at the chosen vendor and returns how the customer pays
+        Opens a payment at a vendor and returns how the customer pays
         (`action`).
 
+        - **Choosing the vendor:** with `provider`, only that vendor is used.
+          Without it, your routing rules (`PUT /v1/routing`) give an ordered
+          list of vendors, and if one fails (error, timeout, or a channel it
+          doesn't offer) the next is tried. Failed vendors are listed in
+          `provider_attempts`. Vendor channels that keep timing out are moved
+          to the back of the list for a while (`GET /v1/providers/health`).
         - **Same `order_id` again:** returns the existing payment instead of
           charging twice.
         - **Two requests for one `order_id` at the same time:** the second gets
@@ -971,6 +1044,10 @@ components:
         amount: { type: integer, minimum: 1, example: 150000 }
         currency: { type: string, const: IDR }
         refunded_amount: { type: integer, minimum: 0 }
+        provider_attempts:
+          type: array
+          description: Vendors that failed before `provider` accepted the payment (failover). Absent when the first one succeeded.
+          items: { $ref: "#/components/schemas/ProviderAttempt" }
         pending_refund_amount:
           type: integer
           minimum: 0
@@ -985,16 +1062,86 @@ components:
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
 
+    ProviderAttempt:
+      type: object
+      required: [provider, error, at]
+      properties:
+        provider: { $ref: "#/components/schemas/Provider" }
+        error: { type: string, description: What the vendor answered, or why the call failed. }
+        at: { type: string, format: date-time }
+
+    RoutingRule:
+      type: object
+      additionalProperties: false
+      required: [providers]
+      description: Matches payments by every field given; omitted fields match anything.
+      properties:
+        method: { $ref: "#/components/schemas/Method" }
+        channel: { $ref: "#/components/schemas/Channel" }
+        min_amount: { type: integer, minimum: 0, description: Inclusive. }
+        max_amount: { type: integer, minimum: 0, description: Inclusive. }
+        providers:
+          type: array
+          minItems: 1
+          description: Tried in order; the rest are failovers.
+          items: { $ref: "#/components/schemas/Provider" }
+
+    SaveRoutingRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        rules:
+          type: array
+          maxItems: 50
+          description: Checked in order; the first match wins.
+          items: { $ref: "#/components/schemas/RoutingRule" }
+        default:
+          type: array
+          description: Vendors for payments no rule matches.
+          items: { $ref: "#/components/schemas/Provider" }
+
+    Routing:
+      type: object
+      required: [rules, default]
+      properties:
+        rules:
+          type: array
+          items: { $ref: "#/components/schemas/RoutingRule" }
+        default:
+          type: array
+          items: { $ref: "#/components/schemas/Provider" }
+        updated_at: { type: string, format: date-time }
+
+    ProviderHealth:
+      type: object
+      required: [provider, method, channel, state, consecutive_failures, last_failure_at]
+      properties:
+        provider: { $ref: "#/components/schemas/Provider" }
+        method: { $ref: "#/components/schemas/Method" }
+        channel: { $ref: "#/components/schemas/Channel" }
+        state:
+          type: string
+          description: |
+            `open`: routing tries this channel last until `open_until`.
+            `half_open`: the next payment probes it. `closed`: failing, but
+            not yet often enough to be skipped.
+          enum: [closed, open, half_open]
+        consecutive_failures: { type: integer, minimum: 1 }
+        last_failure_at: { type: string, format: date-time }
+        open_until: { type: string, format: date-time }
+
     CreatePaymentRequest:
       type: object
       additionalProperties: false
-      required: [order_id, provider, method, channel, amount]
+      required: [order_id, method, channel, amount]
       properties:
         order_id:
           type: string
           maxLength: 50
           description: Your reference. A repeat returns the existing payment.
-        provider: { $ref: "#/components/schemas/Provider" }
+        provider:
+          $ref: "#/components/schemas/Provider"
+          description: Omit to let your routing rules choose, with failover.
         method: { $ref: "#/components/schemas/Method" }
         channel: { $ref: "#/components/schemas/Channel" }
         amount: { type: integer, minimum: 1 }

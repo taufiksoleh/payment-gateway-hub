@@ -8,11 +8,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/taufiksoleh/payment-gateway-hub/internal/domain"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/gateway"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/gateway/gatewaytest"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/notify"
+	"github.com/taufiksoleh/payment-gateway-hub/internal/platform/circuit"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/storage/memory"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/transport/httpapi"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/usecase"
@@ -48,18 +50,21 @@ func newTestServer(t *testing.T, opts ...func(*httpapi.Deps)) *testServer {
 	registry := gateway.NewRegistry(fake)
 	merchantRepo := memory.NewMerchantRepo()
 	credRepo := memory.NewCredentialRepo()
+	routing := memory.NewRoutingRepo()
 	ob := memory.NewOutbox(notify.EncodeEvent)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 
 	deps := httpapi.Deps{
 		Merchants: usecase.NewMerchantService(usecase.MerchantServiceDeps{
-			Merchants: merchantRepo, Keys: memory.NewAPIKeyRepo(), Creds: credRepo, Gateways: registry,
+			Merchants: merchantRepo, Keys: memory.NewAPIKeyRepo(), Creds: credRepo, Gateways: registry, Routing: routing,
 		}),
 		Payments: usecase.NewPaymentService(usecase.PaymentServiceDeps{
 			Payments: memory.NewPaymentRepo(ob),
 			Claims:   memory.NewOrderClaims(),
 			Creds:    credRepo,
 			Gateways: registry,
+			Routing:  routing,
+			Health:   circuit.New[usecase.ProviderKey](5, time.Minute),
 			Logger:   log,
 		}),
 		Webhooks:    usecase.NewWebhookService(ob),

@@ -180,7 +180,10 @@ func RunBacklogContract(t *testing.T, store BacklogStore, merchantID, paymentID 
 		t.Fatal(err)
 	}
 
-	old := time.Now().UTC().Add(-100 * 365 * 24 * time.Hour).Truncate(time.Microsecond)
+	// Mirror now around the Unix epoch: every run gets an older time than the
+	// runs before it, so rows left by earlier runs never look older than ours.
+	epoch := time.Unix(0, 0).UTC()
+	old := epoch.Add(-time.Since(epoch)).Truncate(time.Microsecond)
 	msgs := make([]outbox.Message, 3)
 	for i := range msgs {
 		msgs[i] = outbox.Message{

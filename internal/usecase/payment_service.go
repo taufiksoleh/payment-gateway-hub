@@ -9,6 +9,7 @@ import (
 
 	"github.com/taufiksoleh/payment-gateway-hub/internal/domain"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/gateway"
+	"github.com/taufiksoleh/payment-gateway-hub/internal/platform/circuit"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/platform/id"
 )
 
@@ -26,6 +27,8 @@ type PaymentService struct {
 	claims   OrderClaims
 	creds    CredentialRepository
 	gateways GatewayResolver
+	routing  RoutingRepository
+	health   ProviderHealth
 	log      *slog.Logger
 	now      func() time.Time
 }
@@ -35,6 +38,8 @@ type PaymentServiceDeps struct {
 	Claims   OrderClaims
 	Creds    CredentialRepository
 	Gateways GatewayResolver
+	Routing  RoutingRepository
+	Health   ProviderHealth
 	Logger   *slog.Logger     // optional
 	Now      func() time.Time // optional
 }
@@ -51,6 +56,8 @@ func NewPaymentService(d PaymentServiceDeps) *PaymentService {
 		claims:   d.Claims,
 		creds:    d.Creds,
 		gateways: d.Gateways,
+		routing:  d.Routing,
+		health:   d.Health,
 		log:      d.Logger,
 		now:      d.Now,
 	}
@@ -69,19 +76,28 @@ type CreatePaymentInput struct {
 	ReturnURL   string
 }
 
-// Create opens a payment at the provider. A repeated order id returns the
+// Create opens a payment at a provider. A repeated order id returns the
 // existing payment instead of charging again, and a concurrent create for the
-// same order is refused with domain.ErrConflict before reaching the provider.
+// same order is refused with domain.ErrConflict before reaching a provider.
+//
+// With in.Provider set, only that provider is used. Without it, the
+// merchant's routing rules give an ordered list of providers, and if one
+// fails the next is tried (failover).
 func (s *PaymentService) Create(ctx context.Context, merchantID string, in CreatePaymentInput) (*domain.Payment, error) {
 	if existing, err := s.findOrder(ctx, merchantID, in.OrderID); existing != nil || err != nil {
 		return existing, err
+	}
+
+	candidates, err := s.candidates(ctx, merchantID, in)
+	if err != nil {
+		return nil, err
 	}
 
 	p, err := domain.NewPayment(domain.NewPaymentParams{
 		ID:          id.New("pay"),
 		MerchantID:  merchantID,
 		OrderID:     in.OrderID,
-		Provider:    in.Provider,
+		Provider:    candidates[0].provider,
 		Method:      in.Method,
 		Channel:     in.Channel,
 		Amount:      in.Amount,
@@ -90,11 +106,6 @@ func (s *PaymentService) Create(ctx context.Context, merchantID string, in Creat
 		Customer:    in.Customer,
 		ExpiresAt:   in.ExpiresAt,
 	}, s.now())
-	if err != nil {
-		return nil, err
-	}
-
-	gw, cred, err := s.gatewayFor(ctx, merchantID, p.Provider)
 	if err != nil {
 		return nil, err
 	}
@@ -117,21 +128,11 @@ func (s *PaymentService) Create(ctx context.Context, merchantID string, in Creat
 		return existing, err
 	}
 
-	// The provider is called before saving, so a failed call leaves nothing
+	// Providers are called before saving, so a failed create leaves nothing
 	// behind and the merchant can retry with the same order id.
-	res, err := gw.CreatePayment(ctx, *cred, gateway.CreatePaymentRequest{
-		PaymentID:   p.ID,
-		Amount:      p.Amount,
-		Currency:    p.Currency,
-		Method:      p.Method,
-		Channel:     p.Channel,
-		Description: p.Description,
-		Customer:    p.Customer,
-		ExpiresAt:   p.ExpiresAt,
-		ReturnURL:   in.ReturnURL,
-	})
+	res, err := s.openAtProvider(ctx, p, candidates, in.Provider != "", in.ReturnURL)
 	if err != nil {
-		return nil, fmt.Errorf("create payment at %s: %w", p.Provider, err)
+		return nil, err
 	}
 
 	p.ProviderRef = res.ProviderRef
@@ -149,6 +150,115 @@ func (s *PaymentService) Create(ctx context.Context, merchantID string, in Creat
 		return nil, fmt.Errorf("save payment: %w", err)
 	}
 	return p, nil
+}
+
+// candidate is a provider the merchant can use, ready to call.
+type candidate struct {
+	provider domain.Provider
+	gw       gateway.Gateway
+	cred     *domain.GatewayCredential
+}
+
+// candidates returns the providers to try for a new payment, in order. An
+// explicit provider is the only candidate. Otherwise routing decides, keeping
+// providers the merchant has credentials for and moving those whose circuit
+// is open to the end: they are tried only if every other one fails.
+func (s *PaymentService) candidates(ctx context.Context, merchantID string, in CreatePaymentInput) ([]candidate, error) {
+	if in.Provider != "" {
+		gw, cred, err := s.gatewayFor(ctx, merchantID, in.Provider)
+		if err != nil {
+			return nil, err
+		}
+		return []candidate{{in.Provider, gw, cred}}, nil
+	}
+
+	routing, err := s.routing.Find(ctx, merchantID)
+	if err != nil {
+		return nil, fmt.Errorf("load routing: %w", err)
+	}
+	now := s.now()
+	var healthy, down []candidate
+	for _, name := range routing.ProvidersFor(in.Method, in.Channel, in.Amount) {
+		gw, cred, err := s.gatewayFor(ctx, merchantID, name)
+		if errors.Is(err, domain.ErrInvalidInput) || errors.Is(err, domain.ErrUnsupported) {
+			continue // not connected, or no longer offered by this hub
+		}
+		if err != nil {
+			return nil, err
+		}
+		c := candidate{name, gw, cred}
+		if s.health.Allow(ProviderKey{name, in.Method, in.Channel}, now) {
+			healthy = append(healthy, c)
+		} else {
+			down = append(down, c)
+		}
+	}
+	if len(healthy)+len(down) == 0 {
+		return nil, domain.Invalid("provider", "is required: no routing rule or default provider you have credentials for matches this payment (set them with PUT /v1/routing)")
+	}
+	return append(healthy, down...), nil
+}
+
+// openAtProvider creates the payment at the first candidate that accepts it.
+// A provider error or unsupported channel moves on to the next candidate,
+// recording the failure on p, unless the provider was chosen explicitly.
+//
+// Failing over after a timeout can leave an unpaid payment at the provider
+// that timed out. The customer never sees its payment instructions, so it
+// can't be paid and simply expires.
+func (s *PaymentService) openAtProvider(ctx context.Context, p *domain.Payment, candidates []candidate, explicit bool, returnURL string) (*gateway.CreatePaymentResult, error) {
+	for i, c := range candidates {
+		p.Provider = c.provider
+		res, err := c.gw.CreatePayment(ctx, *c.cred, gateway.CreatePaymentRequest{
+			PaymentID:   p.ID,
+			Amount:      p.Amount,
+			Currency:    p.Currency,
+			Method:      p.Method,
+			Channel:     p.Channel,
+			Description: p.Description,
+			Customer:    p.Customer,
+			ExpiresAt:   p.ExpiresAt,
+			ReturnURL:   returnURL,
+		})
+		s.recordHealth(ProviderKey{c.provider, p.Method, p.Channel}, err)
+		if err == nil {
+			return res, nil
+		}
+
+		err = fmt.Errorf("create payment at %s: %w", c.provider, err)
+		last := i == len(candidates)-1
+		if explicit || last || !canFailOver(err) {
+			return nil, err
+		}
+		p.ProviderAttempts = append(p.ProviderAttempts, domain.ProviderAttempt{Provider: c.provider, Error: err.Error(), At: s.now()})
+		s.log.WarnContext(ctx, "provider failed, trying the next one",
+			"payment_id", p.ID, "provider", c.provider, "next", candidates[i+1].provider, "error", err)
+	}
+	panic("unreachable: candidates is never empty")
+}
+
+// canFailOver reports whether another provider may succeed where this one
+// failed: the provider erred or doesn't offer the channel. A validation error
+// is about the merchant's input and would fail everywhere.
+func canFailOver(err error) bool {
+	return errors.Is(err, domain.ErrProvider) || errors.Is(err, domain.ErrUnsupported)
+}
+
+// recordHealth counts only failures that point at the provider itself
+// (timeouts, 5xx). A rejected request, such as one merchant's wrong key,
+// says nothing about the provider's health.
+func (s *PaymentService) recordHealth(key ProviderKey, err error) {
+	switch {
+	case err == nil:
+		s.health.Record(key, true, s.now())
+	case gateway.OutcomeUnknown(err):
+		s.health.Record(key, false, s.now())
+	}
+}
+
+// ProviderHealth lists provider channels with recent failures.
+func (s *PaymentService) ProviderHealth() []circuit.Status[ProviderKey] {
+	return s.health.Snapshot(s.now())
 }
 
 // findOrder returns the merchant's payment for orderID, or nil if none exists.
