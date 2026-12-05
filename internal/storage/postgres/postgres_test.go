@@ -189,6 +189,14 @@ func TestRepositories(t *testing.T) {
 		storagetest.RunPendingRefundsContract(t, payments, m.ID, "pay_rfd_"+suffix+"_")
 	})
 
+	t.Run("settlement contract", func(t *testing.T) {
+		mm, _ := domain.NewMerchant("mch_stl_"+suffix, "Settle", "", "whsec", now)
+		if err := merchants.Create(ctx, mm); err != nil {
+			t.Fatal(err)
+		}
+		storagetest.RunSettlementContract(t, payments, postgres.NewSettlementRepo(db), mm.ID, "stl_"+strings.ReplaceAll(suffix, ".", "")+"_")
+	})
+
 	t.Run("routing contract", func(t *testing.T) {
 		storagetest.RunRoutingContract(t, postgres.NewRoutingRepo(db), m.ID)
 	})

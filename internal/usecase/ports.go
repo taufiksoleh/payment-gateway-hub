@@ -22,6 +22,9 @@ type PaymentRepository interface {
 	FindByOrderID(ctx context.Context, merchantID, orderID string) (*domain.Payment, error)
 	// List returns matches ordered by (created_at, id) descending.
 	List(ctx context.Context, merchantID string, f PaymentFilter) ([]domain.Payment, error)
+	// FindByReferences returns the merchant's payments at provider whose id is
+	// in ids or whose provider ref is in providerRefs.
+	FindByReferences(ctx context.Context, merchantID string, provider domain.Provider, ids, providerRefs []string) ([]domain.Payment, error)
 	// ListWithPendingRefunds returns up to limit payments with pending refunds
 	// that were last updated before the given time, ordered by id and starting
 	// after afterID, so callers can page through all of them.
@@ -76,6 +79,67 @@ type CredentialRepository interface {
 	Find(ctx context.Context, merchantID string, p domain.Provider) (*domain.GatewayCredential, error)
 	List(ctx context.Context, merchantID string) ([]domain.GatewayCredential, error)
 	Delete(ctx context.Context, merchantID string, p domain.Provider) error
+}
+
+// SettlementRepository stores imported settlement reports and answers the
+// questions reconciliation asks of them.
+type SettlementRepository interface {
+	// Import saves the batch and those lines whose Key wasn't imported
+	// before, in one transaction, fills the batch's counters and returns the
+	// lines it saved.
+	Import(ctx context.Context, b *domain.SettlementBatch, lines []domain.SettlementLine) ([]domain.SettlementLine, error)
+	// ListLines returns matches ordered by (settled_at, id) descending.
+	ListLines(ctx context.Context, merchantID string, f SettlementLineFilter) ([]domain.SettlementLine, error)
+	Aggregate(ctx context.Context, merchantID string, f ReconciliationFilter) (SettlementAggregate, error)
+	// ListUnsettled returns up to limit unsettled payments, oldest first.
+	ListUnsettled(ctx context.Context, merchantID string, f ReconciliationFilter, limit int) ([]domain.Payment, error)
+}
+
+// SettlementLineFilter fields are optional; zero values match everything.
+type SettlementLineFilter struct {
+	Provider    domain.Provider
+	Status      domain.MatchStatus
+	Types       []domain.SettlementType
+	BatchID     string
+	SettledFrom time.Time // inclusive
+	SettledTo   time.Time // exclusive
+	Limit       int
+	Cursor      string // id of the last line on the previous page
+}
+
+// ReconciliationFilter selects a period: payments paid and lines settled in
+// [From, To). A payment counts as unsettled when it was paid in
+// [From, UnsettledBefore) and no payment line names it.
+type ReconciliationFilter struct {
+	Provider        domain.Provider // optional
+	From, To        time.Time
+	UnsettledBefore time.Time
+}
+
+type SettlementTotals struct {
+	Count, Gross, Fee, Tax, Net int64
+}
+
+func (t *SettlementTotals) add(o SettlementTotals) {
+	t.Count += o.Count
+	t.Gross += o.Gross
+	t.Fee += o.Fee
+	t.Tax += o.Tax
+	t.Net += o.Net
+}
+
+// SettlementGroup totals the lines of one type and match status.
+type SettlementGroup struct {
+	Type   domain.SettlementType
+	Status domain.MatchStatus
+	Totals SettlementTotals
+}
+
+type SettlementAggregate struct {
+	PaidCount  int64
+	PaidAmount int64
+	Unsettled  int64
+	Groups     []SettlementGroup
 }
 
 // RoutingRepository stores each merchant's routing rules.

@@ -52,6 +52,7 @@ func newTestServer(t *testing.T, opts ...func(*httpapi.Deps)) *testServer {
 	credRepo := memory.NewCredentialRepo()
 	routing := memory.NewRoutingRepo()
 	ob := memory.NewOutbox(notify.EncodeEvent)
+	payments := memory.NewPaymentRepo(ob)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 
 	deps := httpapi.Deps{
@@ -59,7 +60,7 @@ func newTestServer(t *testing.T, opts ...func(*httpapi.Deps)) *testServer {
 			Merchants: merchantRepo, Keys: memory.NewAPIKeyRepo(), Creds: credRepo, Gateways: registry, Routing: routing,
 		}),
 		Payments: usecase.NewPaymentService(usecase.PaymentServiceDeps{
-			Payments: memory.NewPaymentRepo(ob),
+			Payments: payments,
 			Claims:   memory.NewOrderClaims(),
 			Creds:    credRepo,
 			Gateways: registry,
@@ -67,7 +68,10 @@ func newTestServer(t *testing.T, opts ...func(*httpapi.Deps)) *testServer {
 			Health:   circuit.New[usecase.ProviderKey](5, time.Minute),
 			Logger:   log,
 		}),
-		Webhooks:    usecase.NewWebhookService(ob),
+		Webhooks: usecase.NewWebhookService(ob),
+		Reconciliation: usecase.NewReconciliationService(usecase.ReconciliationServiceDeps{
+			Payments: payments, Settlements: memory.NewSettlementRepo(payments), Gateways: registry,
+		}),
 		Providers:   registry.Providers(),
 		AdminToken:  adminToken,
 		Idempotency: memory.NewIdempotencyStore(),

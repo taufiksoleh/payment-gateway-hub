@@ -264,6 +264,7 @@ behind a load balancer:
 | Payment updates | Optimistic locking and idempotency keys live in the database, so they hold across instances. |
 | Rate limits | Shared through Redis when `REDIS_URL` is set; otherwise per process, so N instances allow N times each limit. |
 | Provider health | Circuit breakers are per process: each instance learns about outages from its own traffic. |
+| Settlement imports | Line de-duplication is a unique index on `(merchant_id, line_key)`, so two instances importing the same report at once still store each row once. |
 
 ## Request flows
 

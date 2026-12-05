@@ -47,6 +47,8 @@ servers:
 tags:
   - name: Payments
     description: Create, read, sync and refund payments.
+  - name: Reconciliation
+    description: Import vendors' settlement reports, find what doesn't add up, export for accounting.
   - name: Webhooks
     description: Inspect and replay the webhooks the hub sends to you.
   - name: Gateways
@@ -557,6 +559,41 @@ paths:
         "422": { $ref: "#/components/responses/InvalidInput" }
         "429": { $ref: "#/components/responses/RateLimited" }
 
+  /v1/payments/export:
+    get:
+      tags: [Payments, Reconciliation]
+      operationId: exportPayments
+      summary: Export payments as CSV
+      description: Every payment matching the filters of `GET /v1/payments`, newest first. Text starting with `=`, `+`, `-` or `@` is prefixed with `'` so spreadsheets don't run it.
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/PaymentStatus" }
+        - name: provider
+          in: query
+          schema: { $ref: "#/components/schemas/Provider" }
+        - name: method
+          in: query
+          schema: { $ref: "#/components/schemas/Method" }
+        - name: order_id
+          in: query
+          schema: { type: string }
+        - name: created_from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: created_to
+          in: query
+          schema: { type: string, format: date-time }
+      responses:
+        "200":
+          description: "Columns: id, order_id, provider, provider_ref, method, channel, status, failure_reason, amount, refunded_amount, currency, created_at, paid_at."
+          content:
+            text/csv:
+              schema: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
   /v1/payments/{id}:
     get:
       tags: [Payments]
@@ -656,6 +693,193 @@ paths:
               schema: { $ref: "#/components/schemas/Error" }
         "429": { $ref: "#/components/responses/RateLimited" }
         "502": { $ref: "#/components/responses/ProviderError" }
+
+  /v1/settlements/imports:
+    post:
+      tags: [Reconciliation]
+      operationId: importSettlements
+      summary: Import a vendor settlement report
+      description: |
+        Send the vendor's settlement report, exported as CSV, as the request
+        body (up to 10 MB and 100,000 rows; comma- or semicolon-separated).
+        Each row is matched to a payment by its order reference (vendors
+        receive the hub's payment id as theirs) or by the vendor's
+        transaction id.
+
+        **Columns** are found by common header names, case-insensitive:
+        `order_id`, `reference_id`, `external_id` (reference);
+        `transaction_id` (vendor id); `gross_amount`, `amount` (gross);
+        `fee`, `mdr` (fee); `tax`, `ppn` (tax); `net_amount` (net);
+        `settlement_time`, `settlement_date` (date); `type`. Name any
+        column explicitly with `<field>_column`.
+
+        **Amounts** may use either thousands separator (`150.000`,
+        `150,000`) and negatives as `-150000` or `(150,000)`. A negative
+        gross without a type column is a refund. **Dates** without a time
+        zone are WIB; slashed dates are day first (`03/11/2026`).
+
+        Rows already imported are skipped, so uploading a report twice is
+        harmless.
+      parameters:
+        - name: provider
+          in: query
+          required: true
+          schema: { $ref: "#/components/schemas/Provider" }
+        - name: filename
+          in: query
+          description: Kept with the import for your reference.
+          schema: { type: string }
+        - { name: reference_column, in: query, schema: { type: string }, description: Header of the order reference column. }
+        - { name: provider_ref_column, in: query, schema: { type: string }, description: Header of the vendor transaction id column. }
+        - { name: type_column, in: query, schema: { type: string } }
+        - { name: gross_column, in: query, schema: { type: string } }
+        - { name: fee_column, in: query, schema: { type: string } }
+        - { name: tax_column, in: query, schema: { type: string } }
+        - { name: net_column, in: query, schema: { type: string }, description: Without one, net is gross minus fee and tax. }
+        - { name: settled_at_column, in: query, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          text/csv:
+            schema: { type: string }
+            example: |
+              order_id,transaction_id,gross_amount,fee,settlement_time
+              pay_7c2e9f1a3b5d,trx-001,150000,4000,2026-11-03 10:00:00
+      responses:
+        "201":
+          description: Imported. Counts cover the rows not seen before.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SettlementBatch" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422":
+          description: "`invalid_input`: a missing column (`field` names it), or a row that can't be read (the message names the row)."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /v1/settlements/lines:
+    get:
+      tags: [Reconciliation]
+      operationId: listSettlementLines
+      summary: List imported settlement lines
+      description: Newest settlement first.
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/MatchStatus" }
+        - name: type
+          in: query
+          schema: { $ref: "#/components/schemas/SettlementType" }
+        - name: provider
+          in: query
+          schema: { $ref: "#/components/schemas/Provider" }
+        - name: batch_id
+          in: query
+          schema: { type: string }
+        - name: settled_from
+          in: query
+          description: Inclusive. A date (midnight WIB) or an RFC 3339 time.
+          schema: { type: string, example: "2026-11-01" }
+        - name: settled_to
+          in: query
+          description: Exclusive.
+          schema: { type: string, example: "2026-12-01" }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: One page of lines.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SettlementLineList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /v1/settlements/lines/export:
+    get:
+      tags: [Reconciliation]
+      operationId: exportSettlementLines
+      summary: Export settlement lines as CSV
+      description: Every line matching the filters, one row each, for accounting tools. Text starting with `=`, `+`, `-` or `@` is prefixed with `'` so spreadsheets don't run it.
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/MatchStatus" }
+        - name: type
+          in: query
+          schema: { $ref: "#/components/schemas/SettlementType" }
+        - name: provider
+          in: query
+          schema: { $ref: "#/components/schemas/Provider" }
+        - name: batch_id
+          in: query
+          schema: { type: string }
+        - name: settled_from
+          in: query
+          description: Inclusive. A date (midnight WIB) or an RFC 3339 time.
+          schema: { type: string, example: "2026-11-01" }
+        - name: settled_to
+          in: query
+          description: Exclusive.
+          schema: { type: string, example: "2026-12-01" }
+      responses:
+        "200":
+          description: "Columns: id, batch_id, provider, type, reference, provider_ref, gross, fee, tax, net, settled_at, payment_id, status."
+          content:
+            text/csv:
+              schema: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /v1/reconciliation:
+    get:
+      tags: [Reconciliation]
+      operationId: getReconciliation
+      summary: Reconcile a period
+      description: |
+        What was paid and what settled in `[from, to)`, and three kinds of
+        problem to chase:
+
+        - **unsettled:** paid, but no settlement line names the payment
+          after `grace_days` (default 3);
+        - **unmatched:** payment and refund lines naming no payment of
+          yours;
+        - **mismatched:** lines naming a payment but with a different amount.
+
+        Payments count by when they were paid, lines by when they settled.
+        Each list shows up to `limit` items; `count` gives the total.
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: Inclusive. A date (midnight WIB) or an RFC 3339 time.
+          schema: { type: string, example: "2026-11-01" }
+        - name: to
+          in: query
+          required: true
+          description: Exclusive. At most 366 days after `from`.
+          schema: { type: string, example: "2026-12-01" }
+        - name: provider
+          in: query
+          schema: { $ref: "#/components/schemas/Provider" }
+        - name: grace_days
+          in: query
+          description: How long a settlement may take before a payment counts as unsettled.
+          schema: { type: integer, minimum: 0, default: 3 }
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: The report.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReconciliationReport" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+        "429": { $ref: "#/components/responses/RateLimited" }
 
   /v1/webhooks:
     get:
@@ -1129,6 +1353,124 @@ components:
         consecutive_failures: { type: integer, minimum: 1 }
         last_failure_at: { type: string, format: date-time }
         open_until: { type: string, format: date-time }
+
+    SettlementType:
+      type: string
+      enum: [payment, refund, fee, adjustment]
+    MatchStatus:
+      type: string
+      description: "`matched`: names a payment (and, for payment lines, carries its amount). `unmatched`: names no payment. `amount_mismatch`: names a payment but the amount differs."
+      enum: [matched, unmatched, amount_mismatch]
+
+    SettlementBatch:
+      type: object
+      required: [id, provider, imported_at, lines, imported, matched, unmatched, mismatched]
+      properties:
+        id: { type: string, example: stb_4f1a2b3c4d5e }
+        provider: { $ref: "#/components/schemas/Provider" }
+        filename: { type: string }
+        imported_at: { type: string, format: date-time }
+        lines: { type: integer, description: Rows in the report. }
+        imported: { type: integer, description: Rows not seen in an earlier import. }
+        matched: { type: integer }
+        unmatched: { type: integer }
+        mismatched: { type: integer }
+
+    SettlementLine:
+      type: object
+      required: [id, batch_id, provider, type, gross, fee, tax, net, settled_at, status]
+      properties:
+        id: { type: string }
+        batch_id: { type: string }
+        provider: { $ref: "#/components/schemas/Provider" }
+        type: { $ref: "#/components/schemas/SettlementType" }
+        reference: { type: string, description: The order reference the vendor was given. }
+        provider_ref: { type: string, description: The vendor's transaction id. }
+        gross: { type: integer, description: Negative for money taken back. }
+        fee: { type: integer, minimum: 0 }
+        tax: { type: integer, minimum: 0 }
+        net: { type: integer }
+        settled_at: { type: string, format: date-time }
+        payment_id: { type: string }
+        status: { $ref: "#/components/schemas/MatchStatus" }
+
+    SettlementLineList:
+      type: object
+      required: [lines]
+      properties:
+        lines:
+          type: array
+          items: { $ref: "#/components/schemas/SettlementLine" }
+        next_cursor: { type: string }
+
+    SettlementTotals:
+      type: object
+      required: [count, gross, fee, tax, net]
+      properties:
+        count: { type: integer }
+        gross: { type: integer }
+        fee: { type: integer }
+        tax: { type: integer }
+        net: { type: integer }
+
+    SettlementMismatch:
+      allOf:
+        - $ref: "#/components/schemas/SettlementLine"
+        - type: object
+          required: [payment_amount]
+          properties:
+            payment_amount: { type: integer }
+
+    ReconciliationReport:
+      type: object
+      required: [from, to, unsettled_before, paid, settled, refunds, other, unsettled, unmatched, mismatched]
+      properties:
+        from: { type: string, format: date-time }
+        to: { type: string, format: date-time }
+        provider: { $ref: "#/components/schemas/Provider" }
+        unsettled_before:
+          type: string
+          format: date-time
+          description: Payments paid after this aren't counted as unsettled yet.
+        paid:
+          type: object
+          required: [count, amount]
+          properties:
+            count: { type: integer }
+            amount: { type: integer }
+        settled:
+          $ref: "#/components/schemas/SettlementTotals"
+          description: Payment lines matched to payments, settled in the period.
+        refunds:
+          $ref: "#/components/schemas/SettlementTotals"
+          description: Refund lines matched to payments.
+        other:
+          $ref: "#/components/schemas/SettlementTotals"
+          description: Fee and adjustment lines.
+        unsettled:
+          type: object
+          required: [count, payments]
+          properties:
+            count: { type: integer }
+            payments:
+              type: array
+              items: { $ref: "#/components/schemas/Payment" }
+        unmatched:
+          type: object
+          required: [count, lines]
+          properties:
+            count: { type: integer }
+            lines:
+              type: array
+              items: { $ref: "#/components/schemas/SettlementLine" }
+        mismatched:
+          type: object
+          required: [count, lines]
+          properties:
+            count: { type: integer }
+            lines:
+              type: array
+              items: { $ref: "#/components/schemas/SettlementMismatch" }
 
     CreatePaymentRequest:
       type: object

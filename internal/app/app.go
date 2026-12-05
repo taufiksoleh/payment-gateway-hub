@@ -101,7 +101,10 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 			Gateways:  gateways,
 			Routing:   repos.routing,
 		}),
-		Webhooks:    usecase.NewWebhookService(repos.webhooks),
+		Webhooks: usecase.NewWebhookService(repos.webhooks),
+		Reconciliation: usecase.NewReconciliationService(usecase.ReconciliationServiceDeps{
+			Payments: repos.payments, Settlements: repos.settlements, Gateways: gateways,
+		}),
 		Providers:   gateways.Providers(),
 		AdminToken:  cfg.AdminToken,
 		Idempotency: repos.idempotency,
@@ -131,6 +134,7 @@ type repositories struct {
 	payments    usecase.PaymentRepository
 	orderClaims usecase.OrderClaims
 	routing     usecase.RoutingRepository
+	settlements usecase.SettlementRepository
 	merchants   usecase.MerchantRepository
 	apiKeys     usecase.APIKeyRepository
 	creds       usecase.CredentialRepository
@@ -143,8 +147,10 @@ func (a *App) openStorage(ctx context.Context) (*repositories, error) {
 	if a.cfg.DatabaseURL == "" {
 		a.log.Warn("DATABASE_URL not set: using in-memory storage, data is lost on restart")
 		ob := memory.NewOutbox(notify.EncodeEvent)
+		payments := memory.NewPaymentRepo(ob)
 		return &repositories{
-			payments:    memory.NewPaymentRepo(ob),
+			payments:    payments,
+			settlements: memory.NewSettlementRepo(payments),
 			orderClaims: memory.NewOrderClaims(),
 			routing:     memory.NewRoutingRepo(),
 			merchants:   memory.NewMerchantRepo(),
@@ -178,6 +184,7 @@ func (a *App) openStorage(ctx context.Context) (*repositories, error) {
 		payments:    postgres.NewPaymentRepo(db, notify.EncodeEvent),
 		orderClaims: postgres.NewOrderClaims(db),
 		routing:     postgres.NewRoutingRepo(db),
+		settlements: postgres.NewSettlementRepo(db),
 		merchants:   postgres.NewMerchantRepo(db),
 		apiKeys:     postgres.NewAPIKeyRepo(db),
 		creds:       postgres.NewCredentialRepo(db, cipher),

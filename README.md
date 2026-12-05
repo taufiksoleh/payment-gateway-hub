@@ -31,6 +31,7 @@ merchant's own vendor account.
 - API key rotation without downtime: old keys keep working through a grace period
 - Routing rules per merchant with automatic failover: when a gateway errors or times out, the payment is created at the next one
 - Provider health: gateway channels that keep failing are tried last until they recover
+- Settlement reconciliation: import each vendor's settlement report, match it to payments, and list what was paid but never settled, settled but unknown, or settled for the wrong amount. CSV exports for accounting
 - Prometheus metrics on a separate port: HTTP, providers, payments, webhook delivery and backlog, rate limits
 - Plain Go: standard library router, `database/sql`, `log/slog`. One external dependency (pgx)
 
@@ -81,6 +82,44 @@ curl -s -X PUT localhost:8080/v1/routing -H "Authorization: Bearer $API_KEY" -d 
 - **Why failing over after a timeout is safe:** the vendor that timed out may
   still have opened the payment. The customer never sees its payment
   instructions, so it can't be paid, and it expires.
+
+### Reconciliation
+
+Each vendor pays out on its own schedule, with its own fees. Download the
+settlement report from the vendor's dashboard as CSV and send it to the hub:
+
+```bash
+curl -s -X POST "localhost:8080/v1/settlements/imports?provider=xendit&filename=nov.csv" \
+  -H "Authorization: Bearer $API_KEY" -H "Content-Type: text/csv" --data-binary @nov.csv
+#   → {"lines":120,"imported":120,"matched":117,"unmatched":2,"mismatched":1,...}
+```
+
+- **Matching:** every vendor receives the hub's payment id as its order
+  reference, so rows match by that column, or by the vendor's transaction
+  id.
+- **Columns:** found by common names (`order_id`, `gross_amount`, `fee`,
+  `settlement_time`, …). If the hub can't find one, the error says which;
+  name it with e.g. `gross_column=Jumlah`.
+- **Repeat uploads:** rows already imported are skipped, so uploading a
+  report twice, or overlapping reports, never counts money twice.
+
+Then ask what doesn't add up for a period:
+
+```bash
+curl -s "localhost:8080/v1/reconciliation?from=2026-11-01&to=2026-12-01" -H "Authorization: Bearer $API_KEY"
+```
+
+| Section | Meaning |
+|---|---|
+| `paid` | Payments paid in the period |
+| `settled`, `refunds`, `other` | What the vendors' reports settled: payments, refunds, and fees or adjustments, with gross, fee, tax and net |
+| `unsettled` | Paid, but no report row after `grace_days` (default 3). Missing money, or a report not imported yet |
+| `unmatched` | Report rows naming no payment of yours |
+| `mismatched` | Rows naming a payment but for another amount |
+
+For accounting, `GET /v1/payments/export` and
+`GET /v1/settlements/lines/export` return CSV with the same filters as their
+listing endpoints.
 
 ### Failure reasons
 
@@ -239,6 +278,11 @@ code and the webhook you receive. A running hub serves it too:
 | GET | `/v1/payments/{id}` | API key | Get a payment |
 | POST | `/v1/payments/{id}/sync` | API key | Pull latest status from the vendor |
 | POST | `/v1/payments/{id}/refunds` | API key | Refund (`amount` optional, defaults to full) |
+| GET | `/v1/payments/export` | API key | Payments as CSV (same filters as listing) |
+| POST | `/v1/settlements/imports` | API key | Import a vendor settlement report (CSV body) |
+| GET | `/v1/settlements/lines` | API key | Imported settlement lines |
+| GET | `/v1/settlements/lines/export` | API key | Settlement lines as CSV |
+| GET | `/v1/reconciliation` | API key | Paid vs settled for a period, with problems listed |
 | GET | `/v1/webhooks` | API key | Your webhooks, newest first (`status`, `limit`, `cursor`) |
 | GET | `/v1/webhooks/{id}` | API key | One webhook, including its exact payload |
 | POST | `/v1/webhooks/{id}/replay` | API key | Re-send a dead webhook |
@@ -554,5 +598,6 @@ This is a solid foundation, not yet production-certified. Before going live:
 - **`Idempotency-Key` is optional by default.** A client that retries a refund *without* it can refund again, up to the amount still refundable. Turn on `require_idempotency_key` to prevent that.
 - **Midtrans cards** need client-side tokenization (Snap/JS) and are not supported.
 - **Provider health is per instance.** Each hub instance learns about outages from its own traffic.
+- **Settlement reports are uploaded, not fetched.** Column names are detected from common headers; vendor-specific presets and automatic download through vendor reporting APIs aren't built yet.
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) for what comes next.

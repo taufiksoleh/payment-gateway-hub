@@ -32,7 +32,7 @@ These hold for every step and decide what we do *not* build.
 |---|---|---|---|
 | 0 ✅ | "Can I trust this in production?" | Sandbox verification, failure reasons, refund reconciliation, Redis limiter | M |
 | 1 ✅ | "A gateway outage costs me sales" | Multi-provider failover, health tracking, routing rules | L |
-| 2 | "I can't tell where my money is" | Settlement import, automatic reconciliation, fee tracking, exports | L |
+| 2 ✅ | "I can't tell where my money is" | Settlement import, automatic reconciliation, fee tracking, exports | L |
 | 3 | "My customers want to pay differently" | Payment links, hosted checkout, recurring payments | L |
 | 4 | "Fees eat my margin" | Fee tables, cost-aware routing, QRIS zero-MDR routing | M |
 | 5 | "Integration takes too long" | OpenAPI spec, SDKs, e-commerce plugins, merchant dashboard | L |
@@ -117,7 +117,33 @@ them by hand.
 - **Different payment instructions:** VA numbers differ per provider, so
   failover only makes sense before the customer sees payment instructions.
 
-## Phase 2: know where the money is
+## Phase 2: know where the money is ✅
+
+Built in December 2026:
+
+| Item | How |
+|---|---|
+| Settlement import | `POST /v1/settlements/imports`, CSV uploaded from the vendor dashboard |
+| Automatic matching | Rows match by hub payment id or vendor transaction id |
+| Reconciliation report | `GET /v1/reconciliation` lists unsettled, unmatched and mismatched |
+| CSV exports | Payments and settlement lines |
+
+| Left for later | Why |
+|---|---|
+| Fetching reports through vendor reporting APIs | Uploads work for every vendor today; APIs differ per vendor and need sandbox verification |
+| Per-vendor column presets | Column names are detected from common headers. Presets should come from real exports, not guesses |
+| `reconciliation.completed` webhook | The outbox carries payment events only. A merchant-level event needs a schema change |
+| "Fee differs from contract" check | Needs the fee tables from Phase 4 |
+
+What we decided while building it:
+- **Upload first, APIs later:** uploads work for all three vendors now.
+- **Detection plus overrides:** column names are detected from common
+  headers, and any column can be named explicitly. This avoids hard-coding
+  vendor formats that haven't been verified.
+- **Re-imports are safe:** each row has a content key, so overlapping
+  reports never count money twice.
+
+The original plan follows.
 
 **Problem.** Each gateway settles on its own schedule, in its own report
 format, with its own fees. Merchants reconcile by hand in spreadsheets: did

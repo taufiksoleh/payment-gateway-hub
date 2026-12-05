@@ -116,6 +116,19 @@ func (r *PaymentRepo) List(_ context.Context, merchantID string, f usecase.Payme
 	return pageNewestFirst(matches, paymentKey, cursor, f.Limit), nil
 }
 
+func (r *PaymentRepo) FindByReferences(_ context.Context, merchantID string, provider domain.Provider, ids, providerRefs []string) ([]domain.Payment, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var out []domain.Payment
+	for _, p := range r.byID {
+		if p.MerchantID == merchantID && p.Provider == provider &&
+			(slices.Contains(ids, p.ID) || (p.ProviderRef != "" && slices.Contains(providerRefs, p.ProviderRef))) {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
 func (r *PaymentRepo) ListWithPendingRefunds(_ context.Context, updatedBefore time.Time, afterID string, limit int) ([]domain.Payment, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()

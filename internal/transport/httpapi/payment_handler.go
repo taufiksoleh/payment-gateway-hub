@@ -3,6 +3,7 @@ package httpapi
 import (
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -130,29 +131,11 @@ type paymentListResponse struct {
 
 // GET /v1/payments?status=&provider=&method=&order_id=&created_from=&created_to=&limit=&cursor=
 func (h *handlers) listPayments(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	f := usecase.PaymentFilter{
-		Status:   domain.Status(q.Get("status")),
-		Provider: domain.Provider(q.Get("provider")),
-		Method:   domain.Method(q.Get("method")),
-		OrderID:  q.Get("order_id"),
-		Cursor:   q.Get("cursor"),
-	}
-
-	var err error
-	if f.CreatedFrom, err = queryTime(q.Get("created_from"), "created_from"); err != nil {
+	f, err := paymentFilter(r.URL.Query())
+	if err != nil {
 		writeError(w, r, err)
 		return
 	}
-	if f.CreatedTo, err = queryTime(q.Get("created_to"), "created_to"); err != nil {
-		writeError(w, r, err)
-		return
-	}
-	if f.Limit, err = queryInt(q, "limit"); err != nil {
-		writeError(w, r, err)
-		return
-	}
-
 	page, err := h.payments.List(r.Context(), merchantFrom(r.Context()).ID, f)
 	if err != nil {
 		writeError(w, r, err)
@@ -162,6 +145,25 @@ func (h *handlers) listPayments(w http.ResponseWriter, r *http.Request) {
 		Payments:   mapSlice(page.Payments, dto.FromPayment),
 		NextCursor: page.NextCursor,
 	})
+}
+
+func paymentFilter(q url.Values) (usecase.PaymentFilter, error) {
+	f := usecase.PaymentFilter{
+		Status:   domain.Status(q.Get("status")),
+		Provider: domain.Provider(q.Get("provider")),
+		Method:   domain.Method(q.Get("method")),
+		OrderID:  q.Get("order_id"),
+		Cursor:   q.Get("cursor"),
+	}
+	var err error
+	if f.CreatedFrom, err = queryTime(q.Get("created_from"), "created_from"); err != nil {
+		return f, err
+	}
+	if f.CreatedTo, err = queryTime(q.Get("created_to"), "created_to"); err != nil {
+		return f, err
+	}
+	f.Limit, err = queryInt(q, "limit")
+	return f, err
 }
 
 // queryTime parses an optional RFC 3339 query parameter.

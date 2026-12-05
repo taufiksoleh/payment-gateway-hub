@@ -168,6 +168,12 @@ func TestSpec_SchemasMatchGoTypes(t *testing.T) {
 		"SaveRoutingRequest":      routingRequest{},
 		"Routing":                 routingResponse{},
 		"ProviderHealth":          providerHealthEntry{},
+		"SettlementBatch":         settlementBatchResponse{},
+		"SettlementLine":          settlementLineResponse{},
+		"SettlementLineList":      settlementLineListResponse{},
+		"SettlementTotals":        totalsResponse{},
+		"SettlementMismatch":      mismatchResponse{},
+		"ReconciliationReport":    reconciliationResponse{},
 	}
 	for name, v := range types {
 		schema, ok := schemas[name].(node)

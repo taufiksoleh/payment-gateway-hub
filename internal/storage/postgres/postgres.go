@@ -176,11 +176,16 @@ func (q *query) where(condition string) {
 // newestFirst appends keyset paging on (created_at, id) for table, the
 // newest-first order and the limit.
 func (q *query) newestFirst(table, merchantPlaceholder, cursor string, limit int) {
+	q.newestFirstOn(table, "created_at", merchantPlaceholder, cursor, limit)
+}
+
+// newestFirstOn is newestFirst ordered by another time column.
+func (q *query) newestFirstOn(table, timeColumn, merchantPlaceholder, cursor string, limit int) {
 	if cursor != "" {
-		q.where("(created_at, id) < (SELECT created_at, id FROM " + table +
+		q.where("(" + timeColumn + ", id) < (SELECT " + timeColumn + ", id FROM " + table +
 			" WHERE id = " + q.arg(cursor) + " AND merchant_id = " + merchantPlaceholder + ")")
 	}
-	q.sql.WriteString(" ORDER BY created_at DESC, id DESC LIMIT " + q.arg(limit))
+	q.sql.WriteString(" ORDER BY " + timeColumn + " DESC, id DESC LIMIT " + q.arg(limit))
 }
 
 func (q *query) String() string { return q.sql.String() }
@@ -199,6 +204,10 @@ func mapError(err error) error {
 
 func nullTime(t time.Time) sql.NullTime {
 	return sql.NullTime{Time: t, Valid: !t.IsZero()}
+}
+
+func nullString(s string) sql.NullString {
+	return sql.NullString{String: s, Valid: s != ""}
 }
 
 func timePtr(t sql.NullTime) *time.Time {

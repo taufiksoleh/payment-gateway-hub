@@ -42,6 +42,12 @@ type MerchantUsecase interface {
 	SaveRouting(ctx context.Context, merchantID string, r domain.Routing) (domain.Routing, error)
 }
 
+type ReconciliationUsecase interface {
+	Import(ctx context.Context, merchantID string, in usecase.ImportInput) (*domain.SettlementBatch, error)
+	Lines(ctx context.Context, merchantID string, f usecase.SettlementLineFilter) (*usecase.SettlementLinePage, error)
+	Report(ctx context.Context, merchantID string, in usecase.ReportInput) (*usecase.ReconciliationReport, error)
+}
+
 type WebhookUsecase interface {
 	List(ctx context.Context, merchantID string, in usecase.ListWebhooksInput) (*usecase.WebhookPage, error)
 	Get(ctx context.Context, merchantID, id string) (*outbox.Delivery, error)
@@ -50,14 +56,15 @@ type WebhookUsecase interface {
 }
 
 type Deps struct {
-	Payments    PaymentUsecase
-	Merchants   MerchantUsecase
-	Webhooks    WebhookUsecase
-	Providers   []domain.Provider
-	AdminToken  string
-	Idempotency idempotency.Store
-	RateLimits  RateLimits // zero value: no limits
-	Logger      *slog.Logger
+	Payments       PaymentUsecase
+	Merchants      MerchantUsecase
+	Webhooks       WebhookUsecase
+	Reconciliation ReconciliationUsecase
+	Providers      []domain.Provider
+	AdminToken     string
+	Idempotency    idempotency.Store
+	RateLimits     RateLimits // zero value: no limits
+	Logger         *slog.Logger
 
 	// Instrument, if set, wraps the route table directly, where r.Pattern
 	// (the matched route) is available. Used for metrics.
@@ -65,7 +72,7 @@ type Deps struct {
 }
 
 func NewRouter(d Deps) http.Handler {
-	h := &handlers{payments: d.Payments, merchants: d.Merchants, webhooks: d.Webhooks, providers: d.Providers}
+	h := &handlers{payments: d.Payments, merchants: d.Merchants, webhooks: d.Webhooks, reconciliation: d.Reconciliation, providers: d.Providers}
 	ip := clientIP(d.RateLimits.TrustProxy)
 	perIP := rateLimit(d.RateLimits.PerIP, "ip", ip)
 	perMerchant := rateLimit(d.RateLimits.PerMerchant, "merchant", merchantKey)
@@ -106,9 +113,15 @@ func NewRouter(d Deps) http.Handler {
 
 	mux.Handle("POST /v1/payments", merchantIdem(h.createPayment))
 	mux.Handle("GET /v1/payments", merchant(h.listPayments))
+	mux.Handle("GET /v1/payments/export", merchant(h.exportPayments))
 	mux.Handle("GET /v1/payments/{id}", merchant(h.getPayment))
 	mux.Handle("POST /v1/payments/{id}/sync", merchant(h.syncPayment))
 	mux.Handle("POST /v1/payments/{id}/refunds", merchantIdem(h.refundPayment))
+
+	mux.Handle("POST /v1/settlements/imports", merchant(h.importSettlements))
+	mux.Handle("GET /v1/settlements/lines", merchant(h.listSettlementLines))
+	mux.Handle("GET /v1/settlements/lines/export", merchant(h.exportSettlementLines))
+	mux.Handle("GET /v1/reconciliation", merchant(h.reconciliationReport))
 
 	mux.Handle("GET /v1/webhooks", merchant(h.listWebhooks))
 	mux.Handle("GET /v1/webhooks/{id}", merchant(h.getWebhook))
@@ -126,10 +139,11 @@ func NewRouter(d Deps) http.Handler {
 }
 
 type handlers struct {
-	payments  PaymentUsecase
-	merchants MerchantUsecase
-	webhooks  WebhookUsecase
-	providers []domain.Provider
+	payments       PaymentUsecase
+	merchants      MerchantUsecase
+	webhooks       WebhookUsecase
+	reconciliation ReconciliationUsecase
+	providers      []domain.Provider
 }
 
 // serveBytes serves an embedded file.

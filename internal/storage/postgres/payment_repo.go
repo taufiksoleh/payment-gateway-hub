@@ -199,6 +199,28 @@ func (r *PaymentRepo) List(ctx context.Context, merchantID string, f usecase.Pay
 	return collect(rows, scanPayment)
 }
 
+func (r *PaymentRepo) FindByReferences(ctx context.Context, merchantID string, provider domain.Provider, ids, providerRefs []string) ([]domain.Payment, error) {
+	if len(ids) == 0 && len(providerRefs) == 0 {
+		return nil, nil
+	}
+	rows, err := r.db.QueryContext(ctx, `SELECT `+paymentColumns+` FROM payments
+		WHERE merchant_id = $1 AND provider = $2
+			AND (id = ANY($3) OR (provider_ref <> '' AND provider_ref = ANY($4)))`,
+		merchantID, provider, nonNil(ids), nonNil(providerRefs))
+	if err != nil {
+		return nil, err
+	}
+	return collect(rows, scanPayment)
+}
+
+// nonNil turns a nil slice into an empty one, which binds as an empty array.
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}
+
 func (r *PaymentRepo) ListWithPendingRefunds(ctx context.Context, updatedBefore time.Time, afterID string, limit int) ([]domain.Payment, error) {
 	rows, err := r.db.QueryContext(ctx, `SELECT `+paymentColumns+` FROM payments
 		WHERE pending_refund_amount > 0 AND pending_refunds <> '[]'::jsonb

@@ -22,3 +22,8 @@ func TestOrderClaimsContract(t *testing.T) {
 func TestRoutingContract(t *testing.T) {
 	storagetest.RunRoutingContract(t, memory.NewRoutingRepo(), "mch_a")
 }
+
+func TestSettlementContract(t *testing.T) {
+	payments := memory.NewPaymentRepo(nil)
+	storagetest.RunSettlementContract(t, payments, memory.NewSettlementRepo(payments), "mch_a", "s_")
+}
