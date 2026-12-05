@@ -53,7 +53,7 @@ const paymentColumns = `id, merchant_id, order_id, provider, provider_ref, metho
 	amount, currency, refunded_amount, status, failure_reason, description,
 	customer_name, customer_email, customer_phone, action,
 	expires_at, paid_at, created_at, updated_at, version, pending_refund_amount, pending_refunds,
-	provider_attempts, link_id, status_token`
+	provider_attempts, link_id, status_token, estimated_fee`
 
 // jsonColumns holds the payment fields stored as JSON, encoded.
 type jsonColumns struct {
@@ -90,12 +90,12 @@ func (r *PaymentRepo) Create(ctx context.Context, p *domain.Payment) error {
 	}
 	err = inTx(ctx, r.db, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO payments (`+paymentColumns+`)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27)`,
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28)`,
 			p.ID, p.MerchantID, p.OrderID, p.Provider, p.ProviderRef, p.Method, p.Channel,
 			p.Amount, p.Currency, p.RefundedAmount, p.Status, p.FailureReason, p.Description,
 			p.Customer.Name, p.Customer.Email, p.Customer.Phone, cols.action,
 			nullTime(p.ExpiresAt), p.PaidAt, p.CreatedAt, p.UpdatedAt, p.Version, p.PendingRefundAmount, cols.refunds,
-			cols.attempts, nullString(p.LinkID), p.StatusToken,
+			cols.attempts, nullString(p.LinkID), p.StatusToken, p.EstimatedFee,
 		); err != nil {
 			return mapError(err)
 		}
@@ -249,6 +249,7 @@ func scanPayment(row scanner) (*domain.Payment, error) {
 		refunds   []byte
 		attempts  []byte
 		linkID    sql.NullString
+		fee       sql.NullInt64
 		expiresAt sql.NullTime
 		paidAt    sql.NullTime
 	)
@@ -257,7 +258,7 @@ func scanPayment(row scanner) (*domain.Payment, error) {
 		&p.Amount, &p.Currency, &p.RefundedAmount, &p.Status, &p.FailureReason, &p.Description,
 		&p.Customer.Name, &p.Customer.Email, &p.Customer.Phone, &action,
 		&expiresAt, &paidAt, &p.CreatedAt, &p.UpdatedAt, &p.Version, &p.PendingRefundAmount, &refunds,
-		&attempts, &linkID, &p.StatusToken,
+		&attempts, &linkID, &p.StatusToken, &fee,
 	)
 	if err != nil {
 		return nil, mapError(err)
@@ -269,6 +270,9 @@ func scanPayment(row scanner) (*domain.Payment, error) {
 	}
 	p.Action = domain.PaymentAction(a)
 	p.LinkID = linkID.String
+	if fee.Valid {
+		p.EstimatedFee = &fee.Int64
+	}
 	var pending []pendingRefundJSON
 	if err := json.Unmarshal(refunds, &pending); err != nil {
 		return nil, err

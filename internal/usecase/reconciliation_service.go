@@ -168,6 +168,10 @@ type ReconciliationReport struct {
 	UnmatchedCount  int64
 	Mismatched      []Mismatch
 	MismatchedCount int64
+	// FeeMismatched lists payment lines charged differently than the
+	// merchant's fee schedule estimated.
+	FeeMismatched      []FeeMismatch
+	FeeMismatchedCount int64
 }
 
 // Report reconciles one period: what was paid, what settled, and the three
@@ -200,6 +204,7 @@ func (s *ReconciliationService) Report(ctx context.Context, merchantID string, i
 	r := &ReconciliationReport{
 		From: in.From, To: in.To, Provider: in.Provider, UnsettledBefore: f.UnsettledBefore,
 		PaidCount: agg.PaidCount, PaidAmount: agg.PaidAmount, UnsettledCount: agg.Unsettled,
+		FeeMismatchedCount: agg.FeeMismatched,
 	}
 	for _, g := range agg.Groups {
 		switch {
@@ -217,6 +222,9 @@ func (s *ReconciliationService) Report(ctx context.Context, merchantID string, i
 	}
 
 	if r.Unsettled, err = s.settlements.ListUnsettled(ctx, merchantID, f, limit); err != nil {
+		return nil, err
+	}
+	if r.FeeMismatched, err = s.settlements.ListFeeMismatches(ctx, merchantID, f, limit); err != nil {
 		return nil, err
 	}
 	lineFilter := func(status domain.MatchStatus) SettlementLineFilter {

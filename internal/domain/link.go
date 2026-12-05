@@ -32,6 +32,9 @@ type PaymentLink struct {
 	Provider    Provider // empty: routing decides
 	SingleUse   bool     // closes once a payment through it is paid
 	ExpiresAt   time.Time
+	// SuggestCheapest marks, on the checkout page, the channel that costs the
+	// merchant least under its fee schedules (such as zero-MDR QRIS).
+	SuggestCheapest bool
 
 	Payments      int        // payments started through the link
 	PaidAt        *time.Time // set when a single-use link is paid

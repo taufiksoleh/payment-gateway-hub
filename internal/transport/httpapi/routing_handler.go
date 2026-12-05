@@ -19,18 +19,23 @@ type routingRule struct {
 }
 
 type routingRequest struct {
-	Rules   []routingRule     `json:"rules"`
-	Default []domain.Provider `json:"default"`
+	Rules    []routingRule     `json:"rules"`
+	Default  []domain.Provider `json:"default"`
+	Strategy string            `json:"strategy"`
 }
 
 type routingResponse struct {
 	Rules     []routingRule     `json:"rules"`
 	Default   []domain.Provider `json:"default"`
+	Strategy  string            `json:"strategy"`
 	UpdatedAt *time.Time        `json:"updated_at,omitempty"`
 }
 
 func toRoutingResponse(r domain.Routing) routingResponse {
-	out := routingResponse{Rules: []routingRule{}, Default: r.Default}
+	out := routingResponse{Rules: []routingRule{}, Default: r.Default, Strategy: r.Strategy}
+	if out.Strategy == "" {
+		out.Strategy = domain.RoutingOrdered
+	}
 	for _, rule := range r.Rules {
 		out.Rules = append(out.Rules, routingRule(rule))
 	}
@@ -61,7 +66,7 @@ func (h *handlers) saveRouting(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	in := domain.Routing{Default: req.Default}
+	in := domain.Routing{Default: req.Default, Strategy: req.Strategy}
 	for _, rule := range req.Rules {
 		in.Rules = append(in.Rules, domain.RoutingRule(rule))
 	}

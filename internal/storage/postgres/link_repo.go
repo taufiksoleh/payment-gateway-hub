@@ -23,7 +23,7 @@ type channelJSON struct {
 }
 
 // linkColumns derives the payment count and first paid time from payments.
-const linkColumns = `l.id, l.merchant_id, l.amount, l.description, l.channels, l.provider, l.single_use,
+const linkColumns = `l.id, l.merchant_id, l.amount, l.description, l.channels, l.provider, l.single_use, l.suggest_cheapest,
 	l.expires_at, l.deactivated_at, l.created_at,
 	(SELECT count(*) FROM payments p WHERE p.link_id = l.id),
 	(SELECT min(p.paid_at) FROM payments p WHERE p.link_id = l.id)`
@@ -38,9 +38,9 @@ func (r *LinkRepo) Create(ctx context.Context, l *domain.PaymentLink) error {
 		return err
 	}
 	_, err = r.db.ExecContext(ctx, `INSERT INTO payment_links
-		(id, merchant_id, amount, description, channels, provider, single_use, expires_at, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-		l.ID, l.MerchantID, l.Amount, l.Description, raw, l.Provider, l.SingleUse, nullTime(l.ExpiresAt), l.CreatedAt)
+		(id, merchant_id, amount, description, channels, provider, single_use, suggest_cheapest, expires_at, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+		l.ID, l.MerchantID, l.Amount, l.Description, raw, l.Provider, l.SingleUse, l.SuggestCheapest, nullTime(l.ExpiresAt), l.CreatedAt)
 	return mapError(err)
 }
 
@@ -79,7 +79,7 @@ func scanLink(row scanner) (*domain.PaymentLink, error) {
 		raw                        []byte
 		expires, deactivated, paid sql.NullTime
 	)
-	err := row.Scan(&l.ID, &l.MerchantID, &l.Amount, &l.Description, &raw, &l.Provider, &l.SingleUse,
+	err := row.Scan(&l.ID, &l.MerchantID, &l.Amount, &l.Description, &raw, &l.Provider, &l.SingleUse, &l.SuggestCheapest,
 		&expires, &deactivated, &l.CreatedAt, &l.Payments, &paid)
 	if err != nil {
 		return nil, mapError(err)

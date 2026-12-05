@@ -272,6 +272,15 @@ type reconciliationResponse struct {
 		Count int64              `json:"count"`
 		Lines []mismatchResponse `json:"lines"`
 	} `json:"mismatched"`
+	FeeMismatched struct {
+		Count int64                 `json:"count"`
+		Lines []feeMismatchResponse `json:"lines"`
+	} `json:"fee_mismatched"`
+}
+
+type feeMismatchResponse struct {
+	settlementLineResponse
+	ExpectedFee int64 `json:"expected_fee"`
 }
 
 type paidResponse struct {
@@ -321,6 +330,10 @@ func (h *handlers) reconciliationReport(w http.ResponseWriter, r *http.Request) 
 	out.Mismatched.Count = rep.MismatchedCount
 	out.Mismatched.Lines = mapSlice(rep.Mismatched, func(m usecase.Mismatch) mismatchResponse {
 		return mismatchResponse{settlementLineResponse: toLineResponse(m.Line), PaymentAmount: m.PaymentAmount}
+	})
+	out.FeeMismatched.Count = rep.FeeMismatchedCount
+	out.FeeMismatched.Lines = mapSlice(rep.FeeMismatched, func(m usecase.FeeMismatch) feeMismatchResponse {
+		return feeMismatchResponse{settlementLineResponse: toLineResponse(m.Line), ExpectedFee: m.Expected}
 	})
 	writeJSON(w, http.StatusOK, out)
 }

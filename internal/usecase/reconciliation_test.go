@@ -14,19 +14,22 @@ import (
 )
 
 type reconFixture struct {
-	svc      *usecase.ReconciliationService
-	payments *memory.PaymentRepo
-	now      time.Time
+	svc         *usecase.ReconciliationService
+	payments    *memory.PaymentRepo
+	settlements *memory.SettlementRepo
+	now         time.Time
 }
 
 func newReconFixture(t *testing.T) *reconFixture {
 	t.Helper()
 	payments := memory.NewPaymentRepo(nil)
+	settlements := memory.NewSettlementRepo(payments)
 	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
 	return &reconFixture{
+		settlements: settlements,
 		svc: usecase.NewReconciliationService(usecase.ReconciliationServiceDeps{
 			Payments:    payments,
-			Settlements: memory.NewSettlementRepo(payments),
+			Settlements: settlements,
 			Gateways:    gateway.NewRegistry(gatewaytest.New("fake")),
 			Now:         func() time.Time { return now },
 		}),

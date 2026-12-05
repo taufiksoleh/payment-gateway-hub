@@ -163,6 +163,11 @@ func (r *SettlementRepo) Aggregate(ctx context.Context, merchantID string, f use
 		return agg, err
 	}
 
+	mism := feeMismatchQuery(`SELECT count(*)`, merchantID, f)
+	if err := r.db.QueryRowContext(ctx, mism.String(), mism.args...).Scan(&agg.FeeMismatched); err != nil {
+		return agg, err
+	}
+
 	groups := newQuery(`SELECT type, status, count(*), sum(gross), sum(fee), sum(tax), sum(net)
 		FROM settlement_lines WHERE merchant_id = $1 AND settled_at >= $2 AND settled_at < $3`, merchantID, f.From, f.To)
 	providerClause(groups, "provider", f.Provider)
@@ -201,4 +206,58 @@ func unsettledQuery(selectClause, merchantID string, f usecase.ReconciliationFil
 		merchantID, f.From, f.UnsettledBefore)
 	providerClause(q, "p.provider", f.Provider)
 	return q
+}
+
+// feeMismatchQuery selects matched payment lines settled in [From, To)
+// whose fee plus tax differs from their payment's estimate.
+func feeMismatchQuery(selectClause, merchantID string, f usecase.ReconciliationFilter) *query {
+	q := newQuery(selectClause+` FROM settlement_lines l JOIN payments p ON p.id = l.payment_id
+		WHERE l.merchant_id = $1 AND l.settled_at >= $2 AND l.settled_at < $3
+		AND l.type = 'payment' AND l.status = 'matched'
+		AND p.estimated_fee IS NOT NULL AND l.fee + l.tax <> p.estimated_fee`, merchantID, f.From, f.To)
+	providerClause(q, "l.provider", f.Provider)
+	return q
+}
+
+func (r *SettlementRepo) ListFeeMismatches(ctx context.Context, merchantID string, f usecase.ReconciliationFilter, limit int) ([]usecase.FeeMismatch, error) {
+	q := feeMismatchQuery(`SELECT l.id, l.merchant_id, l.batch_id, l.provider, l.type, l.reference, l.provider_ref,
+		l.gross, l.fee, l.tax, l.net, l.settled_at, l.payment_id, l.status, p.estimated_fee`, merchantID, f)
+	q.sql.WriteString(" ORDER BY l.settled_at DESC, l.id DESC LIMIT " + q.arg(limit))
+	rows, err := r.db.QueryContext(ctx, q.String(), q.args...)
+	if err != nil {
+		return nil, err
+	}
+	return collect(rows, func(row scanner) (*usecase.FeeMismatch, error) {
+		var (
+			m         usecase.FeeMismatch
+			paymentID sql.NullString
+		)
+		l := &m.Line
+		err := row.Scan(&l.ID, &l.MerchantID, &l.BatchID, &l.Provider, &l.Type, &l.Reference, &l.ProviderRef,
+			&l.Gross, &l.Fee, &l.Tax, &l.Net, &l.SettledAt, &paymentID, &l.Status, &m.Expected)
+		l.PaymentID = paymentID.String
+		return &m, err
+	})
+}
+
+func (r *SettlementRepo) FeeReport(ctx context.Context, merchantID string, f usecase.ReconciliationFilter) ([]usecase.FeeReportRow, error) {
+	q := newQuery(`SELECT p.provider, p.method, count(*), sum(p.amount),
+			coalesce(sum(p.estimated_fee), 0), count(*) FILTER (WHERE p.estimated_fee IS NULL),
+			coalesce(sum(s.fee), 0), count(s.payment_id)
+		FROM payments p
+		LEFT JOIN (SELECT payment_id, sum(fee + tax) AS fee FROM settlement_lines
+			WHERE merchant_id = $1 AND type = 'payment' AND payment_id IS NOT NULL GROUP BY payment_id) s
+			ON s.payment_id = p.id
+		WHERE p.merchant_id = $1 AND p.paid_at >= $2 AND p.paid_at < $3`, merchantID, f.From, f.To)
+	providerClause(q, "p.provider", f.Provider)
+	q.sql.WriteString(" GROUP BY p.provider, p.method ORDER BY p.provider, p.method")
+	rows, err := r.db.QueryContext(ctx, q.String(), q.args...)
+	if err != nil {
+		return nil, err
+	}
+	return collect(rows, func(row scanner) (*usecase.FeeReportRow, error) {
+		var x usecase.FeeReportRow
+		err := row.Scan(&x.Provider, &x.Method, &x.Payments, &x.Amount, &x.EstimatedFees, &x.Unestimated, &x.SettledFees, &x.SettledCount)
+		return &x, err
+	})
 }

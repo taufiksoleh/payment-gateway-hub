@@ -11,7 +11,7 @@
     <fieldset>
       <legend>Metode pembayaran</legend>
       {{range $i, $c := .Link.Channels}}
-      <label class="opt"><input type="radio" name="channel" value="{{$c.Method}}:{{$c.Channel}}" required {{if eq $.Form.Channel (printf "%s:%s" $c.Method $c.Channel)}}checked{{end}}> {{channelName $c}}</label>
+      <label class="opt"><input type="radio" name="channel" value="{{$c.Method}}:{{$c.Channel}}" required {{if eq $.Form.Channel (printf "%s:%s" $c.Method $c.Channel)}}checked{{end}}> {{channelName $c}}{{if and $.Suggested (eq $.Suggested.Method $c.Method) (eq $.Suggested.Channel $c.Channel)}} <span class="badge">Disarankan</span>{{end}}</label>
       {{end}}
     </fieldset>
     <label>Nama<input type="text" name="name" autocomplete="name" maxlength="100" value="{{.Form.Name}}"></label>

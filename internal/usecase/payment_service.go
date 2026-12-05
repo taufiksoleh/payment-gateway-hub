@@ -1,10 +1,13 @@
 package usecase
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -30,6 +33,7 @@ type PaymentService struct {
 	gateways  GatewayResolver
 	routing   RoutingRepository
 	health    ProviderHealth
+	fees      FeeRepository
 	publicURL string
 	log       *slog.Logger
 	now       func() time.Time
@@ -42,6 +46,7 @@ type PaymentServiceDeps struct {
 	Gateways GatewayResolver
 	Routing  RoutingRepository
 	Health   ProviderHealth
+	Fees     FeeRepository
 	// PublicURL is the hub's address as customers reach it, such as
 	// https://pay.example.com. Hosted and e-wallet flows return customers to
 	// the payment's status page there unless the merchant sets return_url.
@@ -64,6 +69,7 @@ func NewPaymentService(d PaymentServiceDeps) *PaymentService {
 		gateways:  d.Gateways,
 		routing:   d.Routing,
 		health:    d.Health,
+		fees:      d.Fees,
 		publicURL: strings.TrimRight(d.PublicURL, "/"),
 		log:       d.Logger,
 		now:       d.Now,
@@ -151,6 +157,9 @@ func (s *PaymentService) Create(ctx context.Context, merchantID string, in Creat
 
 	p.ProviderRef = res.ProviderRef
 	p.Action = res.Action
+	if p.EstimatedFee, err = s.estimateFee(ctx, merchantID, p.Provider, p.Method, p.Channel, p.Amount); err != nil {
+		s.log.WarnContext(ctx, "estimate fee", "payment_id", p.ID, "error", err)
+	}
 	if !res.ExpiresAt.IsZero() {
 		p.ExpiresAt = res.ExpiresAt
 	}
@@ -207,10 +216,54 @@ func (s *PaymentService) candidates(ctx context.Context, merchantID string, in C
 			down = append(down, c)
 		}
 	}
+	if routing.Strategy == domain.RoutingCheapest {
+		if err := s.cheapestFirst(ctx, merchantID, healthy, in); err != nil {
+			return nil, err
+		}
+	}
 	if len(healthy)+len(down) == 0 {
 		return nil, domain.Invalid("provider", "is required: no routing rule or default provider you have credentials for matches this payment (set them with PUT /v1/routing)")
 	}
 	return append(healthy, down...), nil
+}
+
+// cheapestFirst orders candidates by estimated fee, cheapest first, keeping
+// the rule's order among equal fees and putting providers without a fee
+// rule last.
+func (s *PaymentService) cheapestFirst(ctx context.Context, merchantID string, cs []candidate, in CreatePaymentInput) error {
+	schedules, err := s.fees.List(ctx, merchantID)
+	if err != nil {
+		return fmt.Errorf("load fee schedules: %w", err)
+	}
+	fee := func(p domain.Provider) int64 {
+		for _, sch := range schedules {
+			if sch.Provider == p {
+				if f, ok := sch.Fee(in.Method, in.Channel, in.Amount); ok {
+					return f
+				}
+			}
+		}
+		return math.MaxInt64
+	}
+	slices.SortStableFunc(cs, func(a, b candidate) int { return cmp.Compare(fee(a.provider), fee(b.provider)) })
+	return nil
+}
+
+// estimateFee returns the payment's fee under the merchant's schedule for
+// provider, or nil without a matching rule.
+func (s *PaymentService) estimateFee(ctx context.Context, merchantID string, provider domain.Provider, method domain.Method, channel domain.Channel, amount int64) (*int64, error) {
+	schedules, err := s.fees.List(ctx, merchantID)
+	if err != nil {
+		return nil, err
+	}
+	for _, sch := range schedules {
+		if sch.Provider == provider {
+			if f, ok := sch.Fee(method, channel, amount); ok {
+				return &f, nil
+			}
+		}
+	}
+	return nil, nil
 }
 
 // openAtProvider creates the payment at the first candidate that accepts it.

@@ -341,6 +341,91 @@ paths:
         "422": { $ref: "#/components/responses/InvalidInput" }
         "429": { $ref: "#/components/responses/RateLimited" }
 
+  /v1/fees:
+    get:
+      tags: [Gateways]
+      operationId: listFeeSchedules
+      summary: List your fee schedules
+      responses:
+        "200":
+          description: One schedule per vendor you have entered.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [schedules]
+                properties:
+                  schedules:
+                    type: array
+                    items: { $ref: "#/components/schemas/FeeSchedule" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /v1/fees/{provider}:
+    parameters:
+      - $ref: "#/components/parameters/ProviderPath"
+    put:
+      tags: [Gateways]
+      operationId: saveFeeSchedule
+      summary: Enter your fees at a vendor
+      description: |
+        Your own contract's fees, so the hub can estimate each payment's fee
+        (`estimated_fee`), route to the cheapest vendor (routing strategy
+        `cheapest`), mark the cheapest checkout channel, and flag settlement
+        lines charged differently (`fee_mismatched` in the reconciliation
+        report). Rules are checked in order; the first matching method,
+        channel and amount range applies. Percentages are basis points
+        (70 = 0.7%), rounded up; `tax_bps` adds tax on the fee (1100 = 11% PPN).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SaveFeeScheduleRequest" }
+            example:
+              tax_bps: 1100
+              rules:
+                - { method: qris, max_amount: 500000, bps: 0, flat: 0 }
+                - { method: qris, bps: 70, flat: 0 }
+                - { method: virtual_account, bps: 0, flat: 4000 }
+      responses:
+        "200":
+          description: The saved schedule.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FeeSchedule" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+    delete:
+      tags: [Gateways]
+      operationId: deleteFeeSchedule
+      summary: Remove your fees at a vendor
+      responses:
+        "204": { description: Removed. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /v1/fees/report:
+    get:
+      tags: [Reconciliation]
+      operationId: getFeeReport
+      summary: What payments cost, per vendor and method
+      description: Payments paid in `[from, to)`, with fees your schedules estimated and fees settlement reports charged.
+      parameters:
+        - { name: from, in: query, required: true, schema: { type: string, example: "2026-11-01" }, description: Inclusive. A date (midnight WIB) or an RFC 3339 time. }
+        - { name: to, in: query, required: true, schema: { type: string, example: "2026-12-01" }, description: Exclusive. }
+        - { name: provider, in: query, schema: { $ref: "#/components/schemas/Provider" } }
+      responses:
+        "200":
+          description: The report.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FeeReport" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
   /v1/providers/health:
     get:
       tags: [Gateways]
@@ -1462,6 +1547,7 @@ components:
         description: { type: string }
         customer: { $ref: "#/components/schemas/Customer" }
         link_id: { type: string, description: The payment link the customer paid through. }
+        estimated_fee: { type: integer, description: The vendor fee your fee schedule predicts, tax included. Absent without a matching rule. }
         status_url:
           type: string
           format: uri
@@ -1509,6 +1595,7 @@ components:
           type: array
           description: Vendors for payments no rule matches.
           items: { $ref: "#/components/schemas/Provider" }
+        strategy: { $ref: "#/components/schemas/RoutingStrategy" }
 
     Routing:
       type: object
@@ -1520,7 +1607,81 @@ components:
         default:
           type: array
           items: { $ref: "#/components/schemas/Provider" }
+        strategy: { $ref: "#/components/schemas/RoutingStrategy" }
         updated_at: { type: string, format: date-time }
+
+    RoutingStrategy:
+      type: string
+      enum: [ordered, cheapest]
+      default: ordered
+      description: "`ordered`: try vendors as listed. `cheapest`: lowest estimated fee first (see `PUT /v1/fees/{provider}`); vendors without a fee rule last."
+
+    FeeRule:
+      type: object
+      additionalProperties: false
+      required: [method]
+      properties:
+        method: { $ref: "#/components/schemas/Method" }
+        channel: { $ref: "#/components/schemas/Channel" }
+        min_amount: { type: integer, minimum: 0, description: Inclusive. }
+        max_amount: { type: integer, minimum: 0, description: Inclusive. }
+        bps: { type: integer, minimum: 0, maximum: 10000, description: Percentage in basis points. }
+        flat: { type: integer, minimum: 0 }
+        min_fee: { type: integer, minimum: 0 }
+        max_fee: { type: integer, minimum: 0, description: A cap. }
+
+    SaveFeeScheduleRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        rules:
+          type: array
+          maxItems: 50
+          items: { $ref: "#/components/schemas/FeeRule" }
+        tax_bps: { type: integer, minimum: 0, maximum: 10000 }
+
+    FeeSchedule:
+      type: object
+      required: [provider, rules, tax_bps, updated_at]
+      properties:
+        provider: { $ref: "#/components/schemas/Provider" }
+        rules:
+          type: array
+          items: { $ref: "#/components/schemas/FeeRule" }
+        tax_bps: { type: integer }
+        updated_at: { type: string, format: date-time }
+
+    FeeReportRow:
+      type: object
+      required: [payments, amount, estimated_fees, unestimated, settled_fees, settled]
+      properties:
+        provider: { $ref: "#/components/schemas/Provider" }
+        method: { $ref: "#/components/schemas/Method" }
+        payments: { type: integer }
+        amount: { type: integer }
+        estimated_fees: { type: integer, description: Sum of estimates, for payments that have one. }
+        unestimated: { type: integer, description: Payments no fee rule covered. }
+        settled_fees: { type: integer, description: Fee plus tax on matched settlement lines. }
+        settled: { type: integer, description: Payments with a matched settlement line. }
+
+    FeeReport:
+      type: object
+      required: [from, to, rows, total]
+      properties:
+        from: { type: string, format: date-time }
+        to: { type: string, format: date-time }
+        rows:
+          type: array
+          items: { $ref: "#/components/schemas/FeeReportRow" }
+        total: { $ref: "#/components/schemas/FeeReportRow" }
+
+    FeeMismatch:
+      allOf:
+        - $ref: "#/components/schemas/SettlementLine"
+        - type: object
+          required: [expected_fee]
+          properties:
+            expected_fee: { type: integer, description: What your fee schedule estimated. }
 
     ProviderHealth:
       type: object
@@ -1570,6 +1731,10 @@ components:
           default: true
           description: Close the link once a payment through it is paid.
         expires_at: { type: string, format: date-time }
+        suggest_cheapest:
+          type: boolean
+          default: false
+          description: Mark the channel that costs you least (under your fee schedules) as "Disarankan" on the checkout page.
 
     PaymentLink:
       type: object
@@ -1588,6 +1753,7 @@ components:
           items: { $ref: "#/components/schemas/PaymentLinkChannel" }
         provider: { $ref: "#/components/schemas/Provider" }
         single_use: { type: boolean }
+        suggest_cheapest: { type: boolean }
         payments: { type: integer, description: Payments started through the link. }
         expires_at: { type: string, format: date-time }
         paid_at: { type: string, format: date-time, description: When the first payment through it was paid. }
@@ -1720,6 +1886,15 @@ components:
             lines:
               type: array
               items: { $ref: "#/components/schemas/SettlementMismatch" }
+        fee_mismatched:
+          type: object
+          required: [count, lines]
+          description: Matched payment lines whose fee plus tax differs from the payment's `estimated_fee`.
+          properties:
+            count: { type: integer }
+            lines:
+              type: array
+              items: { $ref: "#/components/schemas/FeeMismatch" }
 
     CreatePaymentRequest:
       type: object

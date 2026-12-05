@@ -45,6 +45,13 @@ type MerchantUsecase interface {
 	Merchant(ctx context.Context, merchantID string) (*domain.Merchant, error)
 }
 
+type FeeUsecase interface {
+	List(ctx context.Context, merchantID string) ([]domain.FeeSchedule, error)
+	Save(ctx context.Context, merchantID string, s domain.FeeSchedule) (*domain.FeeSchedule, error)
+	Delete(ctx context.Context, merchantID string, p domain.Provider) error
+	Report(ctx context.Context, merchantID string, from, to time.Time, provider domain.Provider) ([]usecase.FeeReportRow, error)
+}
+
 type LinkUsecase interface {
 	Create(ctx context.Context, merchantID string, in usecase.CreateLinkInput) (*domain.PaymentLink, error)
 	Get(ctx context.Context, merchantID, linkID string) (*domain.PaymentLink, error)
@@ -74,6 +81,7 @@ type Deps struct {
 	Webhooks       WebhookUsecase
 	Reconciliation ReconciliationUsecase
 	Links          LinkUsecase
+	Fees           FeeUsecase
 	Providers      []domain.Provider
 	AdminToken     string
 	Idempotency    idempotency.Store
@@ -86,7 +94,7 @@ type Deps struct {
 }
 
 func NewRouter(d Deps) http.Handler {
-	h := &handlers{payments: d.Payments, merchants: d.Merchants, webhooks: d.Webhooks, reconciliation: d.Reconciliation, links: d.Links, providers: d.Providers}
+	h := &handlers{payments: d.Payments, merchants: d.Merchants, webhooks: d.Webhooks, reconciliation: d.Reconciliation, links: d.Links, fees: d.Fees, providers: d.Providers}
 	ip := clientIP(d.RateLimits.TrustProxy)
 	perIP := rateLimit(d.RateLimits.PerIP, "ip", ip)
 	perMerchant := rateLimit(d.RateLimits.PerMerchant, "merchant", merchantKey)
@@ -120,6 +128,10 @@ func NewRouter(d Deps) http.Handler {
 	mux.Handle("GET /v1/routing", merchant(h.getRouting))
 	mux.Handle("PUT /v1/routing", merchant(h.saveRouting))
 	mux.Handle("GET /v1/providers/health", merchant(h.providerHealth))
+	mux.Handle("GET /v1/fees", merchant(h.listFees))
+	mux.Handle("GET /v1/fees/report", merchant(h.feeReport))
+	mux.Handle("PUT /v1/fees/{provider}", merchant(h.saveFees))
+	mux.Handle("DELETE /v1/fees/{provider}", merchant(h.deleteFees))
 
 	mux.Handle("GET /v1/gateways", merchant(h.listGateways))
 	mux.Handle("PUT /v1/gateways/{provider}", merchant(h.saveGateway))
@@ -169,6 +181,7 @@ type handlers struct {
 	webhooks       WebhookUsecase
 	reconciliation ReconciliationUsecase
 	links          LinkUsecase
+	fees           FeeUsecase
 	providers      []domain.Provider
 }
 

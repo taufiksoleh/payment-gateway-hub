@@ -34,7 +34,7 @@ These hold for every step and decide what we do *not* build.
 | 1 ✅ | "A gateway outage costs me sales" | Multi-provider failover, health tracking, routing rules | L |
 | 2 ✅ | "I can't tell where my money is" | Settlement import, automatic reconciliation, fee tracking, exports | L |
 | 3 ◐ | "My customers want to pay differently" | Payment links, hosted checkout, recurring payments | L |
-| 4 | "Fees eat my margin" | Fee tables, cost-aware routing, QRIS zero-MDR routing | M |
+| 4 ✅ | "Fees eat my margin" | Fee tables, cost-aware routing, QRIS zero-MDR routing | M |
 | 5 | "Integration takes too long" | OpenAPI spec, SDKs, e-commerce plugins, merchant dashboard | L |
 | 6 | "Am I compliant?" | PDP data retention and erasure, audit log, SNAP readiness, KMS | M |
 | Console | "I'm not a developer; I just want to see my payments" | [Web console](#web-console) for merchants and operators, in three milestones alongside the phases | L |
@@ -204,7 +204,22 @@ The original plan follows.
 The hub stores only the gateway's token and a display hint (`gopay ••••1234`),
 never the underlying credential.
 
-## Phase 4: lower costs
+## Phase 4: lower costs ✅
+
+Built in December 2026:
+
+| Item | How |
+|---|---|
+| Fee schedules per vendor | `PUT /v1/fees/{provider}`, basis-point rules with caps and tax |
+| Fee estimate on each payment | `estimated_fee`, checked against settlement lines in the reconciliation report (`fee_mismatched`) |
+| Cost-aware routing | Routing strategy `cheapest` |
+| QRIS zero-MDR | A 0% rule up to the threshold, and `suggest_cheapest` on payment links to mark the cheapest channel at checkout |
+| Fee report | `GET /v1/fees/report` |
+
+**Not built:** "what routing saved". It needs a counterfactual price for every
+payment, which isn't worth the complexity until merchants ask for it.
+
+The original plan follows.
 
 **Problem.** Fees differ by provider, method and contract, and they change. Bank
 Indonesia extended zero-percent QRIS merchant discount rates from 1 October

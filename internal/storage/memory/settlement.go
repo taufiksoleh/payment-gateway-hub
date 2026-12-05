@@ -111,6 +111,7 @@ func (r *SettlementRepo) Aggregate(_ context.Context, merchantID string, f useca
 		return strings.Compare(string(a.Type)+string(a.Status), string(b.Type)+string(b.Status))
 	})
 
+	agg.FeeMismatched = int64(len(r.feeMismatches(merchantID, f)))
 	settled := r.settledPaymentIDs()
 	for _, p := range r.paymentsOf(merchantID, f.Provider) {
 		if p.PaidAt == nil {
@@ -172,4 +173,77 @@ func (r *SettlementRepo) paymentsOf(merchantID string, provider domain.Provider)
 
 func unsettled(p domain.Payment, f usecase.ReconciliationFilter, settled map[string]bool) bool {
 	return p.PaidAt != nil && !p.PaidAt.Before(f.From) && p.PaidAt.Before(f.UnsettledBefore) && !settled[p.ID]
+}
+
+// feeMismatches mirrors the Postgres query. The caller holds r.mu.
+func (r *SettlementRepo) feeMismatches(merchantID string, f usecase.ReconciliationFilter) []usecase.FeeMismatch {
+	payments := map[string]domain.Payment{}
+	for _, p := range r.paymentsOf(merchantID, f.Provider) {
+		payments[p.ID] = p
+	}
+	var out []usecase.FeeMismatch
+	for _, l := range r.lines {
+		p, ok := payments[l.PaymentID]
+		if !ok || l.MerchantID != merchantID || l.Type != domain.SettlementPayment || l.Status != domain.MatchMatched ||
+			l.SettledAt.Before(f.From) || !l.SettledAt.Before(f.To) || p.EstimatedFee == nil || l.Fee+l.Tax == *p.EstimatedFee {
+			continue
+		}
+		out = append(out, usecase.FeeMismatch{Line: l, Expected: *p.EstimatedFee})
+	}
+	slices.SortFunc(out, func(a, b usecase.FeeMismatch) int {
+		if c := b.Line.SettledAt.Compare(a.Line.SettledAt); c != 0 {
+			return c
+		}
+		return strings.Compare(b.Line.ID, a.Line.ID)
+	})
+	return out
+}
+
+func (r *SettlementRepo) ListFeeMismatches(_ context.Context, merchantID string, f usecase.ReconciliationFilter, limit int) ([]usecase.FeeMismatch, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := r.feeMismatches(merchantID, f)
+	return out[:min(len(out), limit)], nil
+}
+
+func (r *SettlementRepo) FeeReport(_ context.Context, merchantID string, f usecase.ReconciliationFilter) ([]usecase.FeeReportRow, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	settledFee := map[string]int64{}
+	for _, l := range r.lines {
+		if l.MerchantID == merchantID && l.Type == domain.SettlementPayment && l.PaymentID != "" {
+			settledFee[l.PaymentID] += l.Fee + l.Tax
+		}
+	}
+	rows := map[[2]string]*usecase.FeeReportRow{}
+	for _, p := range r.paymentsOf(merchantID, f.Provider) {
+		if p.PaidAt == nil || p.PaidAt.Before(f.From) || !p.PaidAt.Before(f.To) {
+			continue
+		}
+		k := [2]string{string(p.Provider), string(p.Method)}
+		row := rows[k]
+		if row == nil {
+			row = &usecase.FeeReportRow{Provider: p.Provider, Method: p.Method}
+			rows[k] = row
+		}
+		row.Payments++
+		row.Amount += p.Amount
+		if p.EstimatedFee != nil {
+			row.EstimatedFees += *p.EstimatedFee
+		} else {
+			row.Unestimated++
+		}
+		if fee, ok := settledFee[p.ID]; ok {
+			row.SettledFees += fee
+			row.SettledCount++
+		}
+	}
+	out := make([]usecase.FeeReportRow, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, *row)
+	}
+	slices.SortFunc(out, func(a, b usecase.FeeReportRow) int {
+		return strings.Compare(string(a.Provider)+"/"+string(a.Method), string(b.Provider)+"/"+string(b.Method))
+	})
+	return out, nil
 }

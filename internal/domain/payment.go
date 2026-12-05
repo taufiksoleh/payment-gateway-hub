@@ -108,6 +108,10 @@ type Payment struct {
 	PendingRefundAmount int64           // sum reserved by refunds in flight at the provider
 	PendingRefunds      []PendingRefund // those refunds; empty for reservations made before refunds had ids
 
+	// EstimatedFee is what the merchant's fee schedule says the provider
+	// charges for this payment, tax included; nil without a matching rule.
+	EstimatedFee *int64
+
 	// LinkID is the payment link the customer paid through, if any.
 	LinkID string
 	// StatusToken opens the customer's status page; it is a secret like a

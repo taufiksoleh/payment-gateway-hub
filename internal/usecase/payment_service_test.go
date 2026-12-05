@@ -22,6 +22,7 @@ const fakeProvider domain.Provider = "fake"
 type fixture struct {
 	payments  *usecase.PaymentService
 	merchants *usecase.MerchantService
+	fees      *usecase.FeeService
 	fake      *gatewaytest.Fake
 	outbox    *memory.Outbox // merchant notifications land here
 	merchant  *domain.Merchant
@@ -101,6 +102,7 @@ func setupWithRepo(t *testing.T, newRepo func(*memory.Outbox) usecase.PaymentRep
 		}
 	}
 
+	fees := memory.NewFeeRepo()
 	clk := &clock{t: time.Now()}
 	payments := usecase.NewPaymentService(usecase.PaymentServiceDeps{
 		Payments: newRepo(ob),
@@ -109,9 +111,10 @@ func setupWithRepo(t *testing.T, newRepo func(*memory.Outbox) usecase.PaymentRep
 		Gateways: registry,
 		Routing:  routing,
 		Health:   circuit.New[usecase.ProviderKey](failureThreshold, time.Minute),
+		Fees:     fees,
 		Now:      clk.now,
 	})
-	return &fixture{payments: payments, merchants: merchants, fake: fake, outbox: ob, merchant: reg.Merchant, clock: clk}
+	return &fixture{payments: payments, merchants: merchants, fees: usecase.NewFeeService(usecase.FeeServiceDeps{Fees: fees, Gateways: registry}), fake: fake, outbox: ob, merchant: reg.Merchant, clock: clk}
 }
 
 func createInput(orderID string) usecase.CreatePaymentInput {

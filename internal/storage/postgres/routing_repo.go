@@ -20,8 +20,9 @@ func NewRoutingRepo(db *sql.DB) *RoutingRepo {
 
 // routingJSON is how domain.Routing is stored.
 type routingJSON struct {
-	Rules   []routingRuleJSON `json:"rules"`
-	Default []domain.Provider `json:"default"`
+	Rules    []routingRuleJSON `json:"rules"`
+	Default  []domain.Provider `json:"default"`
+	Strategy string            `json:"strategy,omitempty"`
 }
 
 type routingRuleJSON struct {
@@ -50,7 +51,7 @@ func (r *RoutingRepo) Find(ctx context.Context, merchantID string) (domain.Routi
 	if err := json.Unmarshal(raw, &stored); err != nil {
 		return domain.Routing{}, err
 	}
-	out := domain.Routing{Default: stored.Default, UpdatedAt: updatedAt}
+	out := domain.Routing{Default: stored.Default, Strategy: stored.Strategy, UpdatedAt: updatedAt}
 	for _, rule := range stored.Rules {
 		out.Rules = append(out.Rules, domain.RoutingRule(rule))
 	}
@@ -58,7 +59,7 @@ func (r *RoutingRepo) Find(ctx context.Context, merchantID string) (domain.Routi
 }
 
 func (r *RoutingRepo) Save(ctx context.Context, merchantID string, routing domain.Routing) error {
-	stored := routingJSON{Rules: []routingRuleJSON{}, Default: routing.Default}
+	stored := routingJSON{Rules: []routingRuleJSON{}, Default: routing.Default, Strategy: routing.Strategy}
 	for _, rule := range routing.Rules {
 		stored.Rules = append(stored.Rules, routingRuleJSON(rule))
 	}

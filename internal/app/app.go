@@ -89,6 +89,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Gateways:  gateways,
 		Routing:   repos.routing,
 		Health:    health,
+		Fees:      repos.fees,
 		PublicURL: cfg.PublicURL,
 		Logger:    log,
 	})
@@ -103,8 +104,10 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 			Routing:   repos.routing,
 		}),
 		Webhooks: usecase.NewWebhookService(repos.webhooks),
+		Fees:     usecase.NewFeeService(usecase.FeeServiceDeps{Fees: repos.fees, Settlements: repos.settlements, Gateways: gateways}),
 		Links: usecase.NewLinkService(usecase.LinkServiceDeps{
-			Links: repos.links, Merchants: repos.merchants, Payments: a.payments, Gateways: gateways, PublicURL: cfg.PublicURL,
+			Links: repos.links, Fees: repos.fees, Routing: repos.routing, Merchants: repos.merchants,
+			Payments: a.payments, Gateways: gateways, PublicURL: cfg.PublicURL,
 		}),
 		Reconciliation: usecase.NewReconciliationService(usecase.ReconciliationServiceDeps{
 			Payments: repos.payments, Settlements: repos.settlements, Gateways: gateways,
@@ -140,6 +143,7 @@ type repositories struct {
 	routing     usecase.RoutingRepository
 	settlements usecase.SettlementRepository
 	links       usecase.LinkRepository
+	fees        usecase.FeeRepository
 	merchants   usecase.MerchantRepository
 	apiKeys     usecase.APIKeyRepository
 	creds       usecase.CredentialRepository
@@ -157,6 +161,7 @@ func (a *App) openStorage(ctx context.Context) (*repositories, error) {
 			payments:    payments,
 			settlements: memory.NewSettlementRepo(payments),
 			links:       memory.NewLinkRepo(payments),
+			fees:        memory.NewFeeRepo(),
 			orderClaims: memory.NewOrderClaims(),
 			routing:     memory.NewRoutingRepo(),
 			merchants:   memory.NewMerchantRepo(),
@@ -192,6 +197,7 @@ func (a *App) openStorage(ctx context.Context) (*repositories, error) {
 		routing:     postgres.NewRoutingRepo(db),
 		settlements: postgres.NewSettlementRepo(db),
 		links:       postgres.NewLinkRepo(db),
+		fees:        postgres.NewFeeRepo(db),
 		merchants:   postgres.NewMerchantRepo(db),
 		apiKeys:     postgres.NewAPIKeyRepo(db),
 		creds:       postgres.NewCredentialRepo(db, cipher),

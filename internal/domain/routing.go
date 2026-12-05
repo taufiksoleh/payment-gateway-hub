@@ -31,10 +31,17 @@ func (r RoutingRule) matches(method Method, channel Channel, amount int64) bool 
 	return true
 }
 
+// Routing strategies: the order providers are tried in.
+const (
+	RoutingOrdered  = "ordered"  // as listed in the rule
+	RoutingCheapest = "cheapest" // lowest estimated fee first; providers without a fee rule last
+)
+
 // Routing chooses providers for payments created without one.
 type Routing struct {
 	Rules     []RoutingRule
 	Default   []Provider // used when no rule matches
+	Strategy  string     // RoutingOrdered (the default) or RoutingCheapest
 	UpdatedAt time.Time
 }
 
@@ -51,6 +58,9 @@ func (r Routing) ProvidersFor(method Method, channel Channel, amount int64) []Pr
 
 // Validate checks every rule; known reports whether a provider exists.
 func (r Routing) Validate(known func(Provider) bool) error {
+	if r.Strategy != "" && r.Strategy != RoutingOrdered && r.Strategy != RoutingCheapest {
+		return Invalid("strategy", "must be ordered or cheapest")
+	}
 	if len(r.Rules) > MaxRoutingRules {
 		return Invalid("rules", fmt.Sprintf("at most %d rules", MaxRoutingRules))
 	}

@@ -32,6 +32,7 @@ merchant's own vendor account.
 - Routing rules per merchant with automatic failover: when a gateway errors or times out, the payment is created at the next one
 - Provider health: gateway channels that keep failing are tried last until they recover
 - Payment links with a hosted checkout page, and a status page for every payment that shows the customer how to pay (VA number, QRIS code) and the result
+- Fee tables per vendor from your own contract: each payment's estimated fee, routing to the cheapest vendor, fee reports, and settlement lines charged differently flagged
 - Settlement reconciliation: import each vendor's settlement report, match it to payments, and list what was paid but never settled, settled but unknown, or settled for the wrong amount. CSV exports for accounting
 - Prometheus metrics on a separate port: HTTP, providers, payments, webhook delivery and backlog, rate limits
 - Plain Go: standard library router, `database/sql`, `log/slog`. One external dependency (pgx)
@@ -83,6 +84,37 @@ curl -s -X PUT localhost:8080/v1/routing -H "Authorization: Bearer $API_KEY" -d 
 - **Why failing over after a timeout is safe:** the vendor that timed out may
   still have opened the payment. The customer never sees its payment
   instructions, so it can't be paid, and it expires.
+
+### Fees
+
+Enter each vendor's fees from your own contract, and the hub prices every
+payment:
+
+```bash
+curl -s -X PUT localhost:8080/v1/fees/xendit -H "Authorization: Bearer $API_KEY" -d '{
+  "tax_bps": 1100,
+  "rules": [
+    {"method": "qris", "max_amount": 500000, "bps": 0, "flat": 0},
+    {"method": "qris", "bps": 70, "flat": 0},
+    {"method": "virtual_account", "bps": 0, "flat": 4000}
+  ]
+}'
+```
+
+- **Rules:** the first rule matching the payment's method, optional channel
+  and amount range applies. Percentages are basis points (70 = 0.7%), rounded
+  up, with optional minimum and maximum fees. `tax_bps` adds tax on the fee
+  (1100 = 11% PPN).
+- **What it powers:**
+  - **`estimated_fee`:** on every payment.
+  - **Cheapest routing:** `"strategy": "cheapest"` in `PUT /v1/routing` tries
+    the cheapest vendor first, still with failover.
+  - **Checkout hint:** `"suggest_cheapest": true` on a payment link marks the
+    cheapest channel, such as zero-MDR QRIS, as "Disarankan".
+  - **Fee checks:** `fee_mismatched` in the reconciliation report lists
+    settlement lines charged differently from your contract.
+- **Fee report:** `GET /v1/fees/report?from=&to=` totals estimated and
+  settled fees per vendor and method.
 
 ### Payment links and customer pages
 
@@ -305,6 +337,9 @@ code and the webhook you receive. A running hub serves it too:
 | GET | `/v1/routing` | API key | Your routing rules |
 | PUT | `/v1/routing` | API key | Replace your routing rules |
 | GET | `/v1/providers/health` | API key | Vendor channels with recent failures |
+| GET | `/v1/fees` | API key | Your fee schedules |
+| PUT, DELETE | `/v1/fees/{provider}` | API key | Enter or remove your fees at a vendor |
+| GET | `/v1/fees/report` | API key | Estimated vs settled fees per vendor and method |
 | GET | `/v1/settings` | API key | Your settings |
 | PATCH | `/v1/settings` | API key | Change settings (`require_idempotency_key`) |
 | GET | `/v1/gateways` | API key | List connected vendors |

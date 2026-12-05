@@ -95,6 +95,30 @@ type SettlementRepository interface {
 	Aggregate(ctx context.Context, merchantID string, f ReconciliationFilter) (SettlementAggregate, error)
 	// ListUnsettled returns up to limit unsettled payments, oldest first.
 	ListUnsettled(ctx context.Context, merchantID string, f ReconciliationFilter, limit int) ([]domain.Payment, error)
+	// ListFeeMismatches returns up to limit matched payment lines settled in
+	// the period whose fee plus tax differs from the payment's estimate.
+	ListFeeMismatches(ctx context.Context, merchantID string, f ReconciliationFilter, limit int) ([]FeeMismatch, error)
+	// FeeReport totals payments paid in the period by provider and method.
+	FeeReport(ctx context.Context, merchantID string, f ReconciliationFilter) ([]FeeReportRow, error)
+}
+
+// FeeMismatch is a settlement line charged differently than the merchant's
+// fee schedule predicted.
+type FeeMismatch struct {
+	Line     domain.SettlementLine
+	Expected int64
+}
+
+// FeeReportRow totals one provider and method.
+type FeeReportRow struct {
+	Provider      domain.Provider
+	Method        domain.Method
+	Payments      int64
+	Amount        int64
+	EstimatedFees int64 // payments with an estimate
+	Unestimated   int64 // payments without one
+	SettledFees   int64 // fee plus tax on matched payment lines
+	SettledCount  int64
 }
 
 // SettlementLineFilter fields are optional; zero values match everything.
@@ -138,10 +162,11 @@ type SettlementGroup struct {
 }
 
 type SettlementAggregate struct {
-	PaidCount  int64
-	PaidAmount int64
-	Unsettled  int64
-	Groups     []SettlementGroup
+	PaidCount     int64
+	PaidAmount    int64
+	Unsettled     int64
+	FeeMismatched int64
+	Groups        []SettlementGroup
 }
 
 // LinkRepository stores payment links. Payments and PaidAt are derived from
@@ -153,6 +178,14 @@ type LinkRepository interface {
 	List(ctx context.Context, merchantID string, limit int, cursor string) ([]domain.PaymentLink, error)
 	// Deactivate returns domain.ErrNotFound for another merchant's link.
 	Deactivate(ctx context.Context, merchantID, id string, at time.Time) error
+}
+
+// FeeRepository stores each merchant's fee schedules, one per provider.
+type FeeRepository interface {
+	List(ctx context.Context, merchantID string) ([]domain.FeeSchedule, error)
+	Save(ctx context.Context, merchantID string, s domain.FeeSchedule) error
+	// Delete returns domain.ErrNotFound when there is no schedule.
+	Delete(ctx context.Context, merchantID string, p domain.Provider) error
 }
 
 // RoutingRepository stores each merchant's routing rules.

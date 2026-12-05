@@ -13,6 +13,8 @@ import (
 // LinkService manages payment links and takes payments through them.
 type LinkService struct {
 	links     LinkRepository
+	fees      FeeRepository
+	routing   RoutingRepository
 	merchants MerchantRepository
 	payments  *PaymentService
 	gateways  GatewayResolver
@@ -22,6 +24,8 @@ type LinkService struct {
 
 type LinkServiceDeps struct {
 	Links     LinkRepository
+	Fees      FeeRepository
+	Routing   RoutingRepository
 	Merchants MerchantRepository
 	Payments  *PaymentService
 	Gateways  GatewayResolver
@@ -34,7 +38,7 @@ func NewLinkService(d LinkServiceDeps) *LinkService {
 		d.Now = time.Now
 	}
 	return &LinkService{
-		links: d.Links, merchants: d.Merchants, payments: d.Payments, gateways: d.Gateways,
+		links: d.Links, fees: d.Fees, routing: d.Routing, merchants: d.Merchants, payments: d.Payments, gateways: d.Gateways,
 		publicURL: strings.TrimRight(d.PublicURL, "/"), now: d.Now,
 	}
 }
@@ -46,12 +50,15 @@ type CreateLinkInput struct {
 	Provider    domain.Provider // empty: routing decides
 	SingleUse   bool
 	ExpiresAt   time.Time
+	// SuggestCheapest marks the channel that costs the merchant least.
+	SuggestCheapest bool
 }
 
 func (s *LinkService) Create(ctx context.Context, merchantID string, in CreateLinkInput) (*domain.PaymentLink, error) {
 	l := &domain.PaymentLink{
 		ID: id.New("plk"), MerchantID: merchantID, Amount: in.Amount, Description: strings.TrimSpace(in.Description),
 		Channels: in.Channels, Provider: in.Provider, SingleUse: in.SingleUse, ExpiresAt: in.ExpiresAt, CreatedAt: s.now(),
+		SuggestCheapest: in.SuggestCheapest,
 	}
 	if err := l.Validate(s.now()); err != nil {
 		return nil, err
@@ -117,6 +124,8 @@ type Checkout struct {
 	// Pending is a single-use link's unpaid payment, whose instructions the
 	// customer should follow instead of starting another one.
 	Pending *domain.Payment
+	// Suggested is the channel to mark as the merchant's cheapest, if any.
+	Suggested *domain.PaymentChannel
 }
 
 // Checkout loads a link for its public checkout page.
@@ -130,6 +139,11 @@ func (s *LinkService) Checkout(ctx context.Context, linkID string) (*Checkout, e
 		return nil, err
 	}
 	c := &Checkout{Link: l, MerchantName: m.Name, Status: l.Status(s.now())}
+	if l.SuggestCheapest && l.Amount > 0 {
+		if c.Suggested, err = s.cheapestChannel(ctx, l); err != nil {
+			return nil, err
+		}
+	}
 	if l.SingleUse && c.Status == domain.LinkActive && l.Payments > 0 {
 		page, err := s.payments.List(ctx, l.MerchantID, PaymentFilter{LinkID: l.ID, Status: domain.StatusPending, Limit: 1})
 		if err != nil {
@@ -178,4 +192,63 @@ func (s *LinkService) Pay(ctx context.Context, linkID string, in PayInput) (*dom
 		Description: l.Description,
 		Customer:    in.Customer,
 	})
+}
+
+// cheapestChannel returns the link's channel with the strictly lowest
+// estimated fee, considering the providers it would be routed to. It
+// returns nil when fewer than two channels have an estimate or the lowest is
+// shared.
+func (s *LinkService) cheapestChannel(ctx context.Context, l *domain.PaymentLink) (*domain.PaymentChannel, error) {
+	schedules, err := s.fees.List(ctx, l.MerchantID)
+	if err != nil {
+		return nil, err
+	}
+	routing, err := s.routing.Find(ctx, l.MerchantID)
+	if err != nil {
+		return nil, err
+	}
+	var (
+		best            *domain.PaymentChannel
+		bestFee         int64
+		estimated, ties int
+	)
+	for i, c := range l.Channels {
+		providers := []domain.Provider{l.Provider}
+		if l.Provider == "" {
+			providers = routing.ProvidersFor(c.Method, c.Channel, l.Amount)
+		}
+		fee, ok := lowestFee(schedules, providers, c, l.Amount)
+		if !ok {
+			continue
+		}
+		estimated++
+		switch {
+		case best == nil || fee < bestFee:
+			best, bestFee, ties = &l.Channels[i], fee, 0
+		case fee == bestFee:
+			ties++
+		}
+	}
+	if estimated < 2 || ties > 0 {
+		return nil, nil
+	}
+	return best, nil
+}
+
+func lowestFee(schedules []domain.FeeSchedule, providers []domain.Provider, c domain.PaymentChannel, amount int64) (int64, bool) {
+	var (
+		lowest int64
+		found  bool
+	)
+	for _, p := range providers {
+		for _, sch := range schedules {
+			if sch.Provider != p {
+				continue
+			}
+			if f, ok := sch.Fee(c.Method, c.Channel, amount); ok && (!found || f < lowest) {
+				lowest, found = f, true
+			}
+		}
+	}
+	return lowest, found
 }
