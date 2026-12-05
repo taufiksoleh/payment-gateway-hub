@@ -78,8 +78,9 @@ func newTestServer(t *testing.T, opts ...func(*httpapi.Deps)) *testServer {
 			Links: memory.NewLinkRepo(payments), Fees: fees, Routing: routing, Merchants: merchantRepo, Payments: paymentSvc, Gateways: registry,
 			PublicURL: "https://pay.example.test",
 		}),
-		Webhooks: usecase.NewWebhookService(ob),
-		Fees:     usecase.NewFeeService(usecase.FeeServiceDeps{Fees: fees, Settlements: memory.NewSettlementRepo(payments), Gateways: registry}),
+		Webhooks:   usecase.NewWebhookService(ob),
+		Compliance: usecase.NewComplianceService(usecase.ComplianceServiceDeps{Payments: payments, Audit: memory.NewAuditRepo()}),
+		Fees:       usecase.NewFeeService(usecase.FeeServiceDeps{Fees: fees, Settlements: memory.NewSettlementRepo(payments), Gateways: registry}),
 		Reconciliation: usecase.NewReconciliationService(usecase.ReconciliationServiceDeps{
 			Payments: payments, Settlements: memory.NewSettlementRepo(payments), Gateways: registry,
 		}),

@@ -23,6 +23,7 @@ import (
 
 func main() {
 	healthcheck := flag.Bool("healthcheck", false, "probe the local server's /healthz and exit")
+	rotateKeys := flag.Bool("rotate-keys", false, "re-encrypt stored secrets and customer data with the current ENCRYPTION_KEY and exit")
 	flag.Parse()
 	if *healthcheck {
 		os.Exit(probe(os.Getenv("HTTP_ADDR")))
@@ -39,6 +40,21 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	if *rotateKeys {
+		res, err := app.RotateKeys(ctx, cfg)
+		if err != nil {
+			log.Error("key rotation failed", "error", err)
+			os.Exit(1)
+		}
+		log.Info("key rotation done", "credentials", res.Credentials, "payments", res.Payments,
+			"saved_methods", res.SavedMethods, "unreadable", res.Unreadable)
+		if res.Unreadable > 0 {
+			log.Error("some rows can't be read with the configured keys: add the missing key to ENCRYPTION_KEYS_RETIRED and keep every retired key until this reports zero")
+			os.Exit(1)
+		}
+		return
+	}
 
 	a, err := app.New(ctx, cfg, log)
 	if err != nil {

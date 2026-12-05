@@ -56,6 +56,13 @@ type FeeUsecase interface {
 	Report(ctx context.Context, merchantID string, from, to time.Time, provider domain.Provider) ([]usecase.FeeReportRow, error)
 }
 
+type ComplianceUsecase interface {
+	CustomerPayments(ctx context.Context, merchantID, email, phone string) ([]domain.Payment, error)
+	EraseCustomer(ctx context.Context, merchantID, email, phone string) (int, error)
+	Record(ctx context.Context, e domain.AuditEntry) error
+	AuditLog(ctx context.Context, merchantID string, limit int, cursor string) (*usecase.AuditPage, error)
+}
+
 type LinkUsecase interface {
 	Create(ctx context.Context, merchantID string, in usecase.CreateLinkInput) (*domain.PaymentLink, error)
 	Get(ctx context.Context, merchantID, linkID string) (*domain.PaymentLink, error)
@@ -86,6 +93,7 @@ type Deps struct {
 	Reconciliation ReconciliationUsecase
 	Links          LinkUsecase
 	Fees           FeeUsecase
+	Compliance     ComplianceUsecase
 	Providers      []domain.Provider
 	AdminToken     string
 	Idempotency    idempotency.Store
@@ -98,7 +106,7 @@ type Deps struct {
 }
 
 func NewRouter(d Deps) http.Handler {
-	h := &handlers{payments: d.Payments, merchants: d.Merchants, webhooks: d.Webhooks, reconciliation: d.Reconciliation, links: d.Links, fees: d.Fees, providers: d.Providers}
+	h := &handlers{payments: d.Payments, merchants: d.Merchants, webhooks: d.Webhooks, reconciliation: d.Reconciliation, links: d.Links, fees: d.Fees, compliance: d.Compliance, providers: d.Providers}
 	ip := clientIP(d.RateLimits.TrustProxy)
 	perIP := rateLimit(d.RateLimits.PerIP, "ip", ip)
 	perMerchant := rateLimit(d.RateLimits.PerMerchant, "merchant", merchantKey)
@@ -109,9 +117,13 @@ func NewRouter(d Deps) http.Handler {
 	// Middleware stacks, outermost first. Limits run before what they
 	// protect, so bad API keys and failed admin tokens are counted.
 	public := func(fn http.HandlerFunc) http.Handler { return perIP(fn) }
-	merchant := func(fn http.HandlerFunc) http.Handler { return perIP(auth(perMerchant(fn))) }
-	merchantIdem := func(fn http.HandlerFunc) http.Handler { return perIP(auth(perMerchant(idem(fn)))) }
-	admin := func(fn http.HandlerFunc) http.Handler { return perIP(perAdminIP(requireAdmin(d.AdminToken)(fn))) }
+	audit := audited(d.Compliance, d.Logger, merchantActor)
+	auditAdmin := audited(d.Compliance, d.Logger, adminActor)
+	merchant := func(fn http.HandlerFunc) http.Handler { return perIP(auth(perMerchant(audit(fn)))) }
+	merchantIdem := func(fn http.HandlerFunc) http.Handler { return perIP(auth(perMerchant(audit(idem(fn))))) }
+	admin := func(fn http.HandlerFunc) http.Handler {
+		return perIP(perAdminIP(requireAdmin(d.AdminToken)(auditAdmin(fn))))
+	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", h.health)
@@ -147,6 +159,10 @@ func NewRouter(d Deps) http.Handler {
 	mux.Handle("GET /v1/payments/{id}", merchant(h.getPayment))
 	mux.Handle("POST /v1/payments/{id}/sync", merchant(h.syncPayment))
 	mux.Handle("POST /v1/payments/{id}/refunds", merchantIdem(h.refundPayment))
+
+	mux.Handle("GET /v1/customers/payments", merchant(h.customerPayments))
+	mux.Handle("POST /v1/customers/erase", merchant(h.eraseCustomer))
+	mux.Handle("GET /v1/audit-log", merchant(h.auditLog))
 
 	mux.Handle("GET /v1/payment-methods", merchant(h.listSavedMethods))
 	mux.Handle("GET /v1/payment-methods/{id}", merchant(h.getSavedMethod))
@@ -191,6 +207,7 @@ type handlers struct {
 	reconciliation ReconciliationUsecase
 	links          LinkUsecase
 	fees           FeeUsecase
+	compliance     ComplianceUsecase
 	providers      []domain.Provider
 }
 

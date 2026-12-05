@@ -23,6 +23,17 @@ type PaymentRepository interface {
 	FindByStatusToken(ctx context.Context, token string) (*domain.Payment, error)
 	// List returns matches ordered by (created_at, id) descending.
 	List(ctx context.Context, merchantID string, f PaymentFilter) ([]domain.Payment, error)
+	// FindByCustomer returns the merchant's payments whose customer has this
+	// email or phone (normalized; an empty value matches nothing).
+	FindByCustomer(ctx context.Context, merchantID, email, phone string) ([]domain.Payment, error)
+	// EraseCustomer removes customer details from the merchant's payments with
+	// these ids, including copies in queued webhooks, and returns how many
+	// payments it changed.
+	EraseCustomer(ctx context.Context, merchantID string, ids []string) (int, error)
+	// EraseCustomerDataBefore erases customer details of up to limit finished
+	// payments created before the given time, for retention, and returns how
+	// many it changed.
+	EraseCustomerDataBefore(ctx context.Context, before time.Time, limit int) (int, error)
 	// FindByReferences returns the merchant's payments at provider whose id is
 	// in ids or whose provider ref is in providerRefs.
 	FindByReferences(ctx context.Context, merchantID string, provider domain.Provider, ids, providerRefs []string) ([]domain.Payment, error)
@@ -197,6 +208,13 @@ type SavedMethodRepository interface {
 	List(ctx context.Context, merchantID, customerRef string, limit int, cursor string) ([]domain.SavedMethod, error)
 	// Revoke returns domain.ErrNotFound for another merchant's method.
 	Revoke(ctx context.Context, merchantID, id string, at time.Time) error
+}
+
+// AuditRepository appends to and reads the audit log.
+type AuditRepository interface {
+	Append(ctx context.Context, e domain.AuditEntry) error
+	// List returns a merchant's entries ordered by (created_at, id) descending.
+	List(ctx context.Context, merchantID string, limit int, cursor string) ([]domain.AuditEntry, error)
 }
 
 // RoutingRepository stores each merchant's routing rules.

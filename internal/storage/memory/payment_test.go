@@ -3,6 +3,7 @@ package memory_test
 import (
 	"testing"
 
+	"github.com/taufiksoleh/payment-gateway-hub/internal/notify"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/storage/memory"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/storage/storagetest"
 )
@@ -40,4 +41,13 @@ func TestFeeContract(t *testing.T) {
 
 func TestSavedMethodContract(t *testing.T) {
 	storagetest.RunSavedMethodContract(t, memory.NewSavedMethodRepo(), memory.NewPaymentRepo(nil), "mch_a", "sm_")
+}
+
+func TestCustomerDataContract(t *testing.T) {
+	ob := memory.NewOutbox(notify.EncodeEvent)
+	storagetest.RunCustomerDataContract(t, memory.NewPaymentRepo(ob), ob, "mch_a", "cd_")
+}
+
+func TestAuditContract(t *testing.T) {
+	storagetest.RunAuditContract(t, memory.NewAuditRepo(), "mch_a", "au_")
 }

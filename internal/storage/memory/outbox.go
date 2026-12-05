@@ -2,7 +2,9 @@ package memory
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -261,4 +263,25 @@ func (o *Outbox) Backlog(_ context.Context) (outbox.Backlog, error) {
 		}
 	}
 	return b, nil
+}
+
+// scrubCustomer removes data.customer from queued webhooks of these payments.
+func (o *Outbox) scrubCustomer(paymentIDs []string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	for _, e := range o.entries {
+		if !slices.Contains(paymentIDs, e.msg.PaymentID) {
+			continue
+		}
+		var body map[string]any
+		if json.Unmarshal(e.msg.Payload, &body) != nil {
+			continue
+		}
+		if data, ok := body["data"].(map[string]any); ok {
+			delete(data, "customer")
+		}
+		if b, err := json.Marshal(body); err == nil {
+			e.msg.Payload = b
+		}
+	}
 }

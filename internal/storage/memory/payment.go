@@ -127,6 +127,55 @@ func (r *PaymentRepo) FindByStatusToken(_ context.Context, token string) (*domai
 	return nil, domain.ErrNotFound
 }
 
+func (r *PaymentRepo) FindByCustomer(_ context.Context, merchantID, email, phone string) ([]domain.Payment, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var out []domain.Payment
+	for _, p := range r.byID {
+		if p.MerchantID == merchantID && p.Customer.Matches(email, phone) {
+			out = append(out, p)
+		}
+	}
+	slices.SortFunc(out, func(a, b domain.Payment) int { return b.CreatedAt.Compare(a.CreatedAt) })
+	return out, nil
+}
+
+func (r *PaymentRepo) EraseCustomer(_ context.Context, merchantID string, ids []string) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.erase(func(p domain.Payment) bool { return p.MerchantID == merchantID && slices.Contains(ids, p.ID) }), nil
+}
+
+func (r *PaymentRepo) EraseCustomerDataBefore(_ context.Context, before time.Time, limit int) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	n := 0
+	return r.erase(func(p domain.Payment) bool {
+		if n < limit && p.CreatedAt.Before(before) && p.Status != domain.StatusPending && p.Customer != (domain.Customer{}) {
+			n++
+			return true
+		}
+		return false
+	}), nil
+}
+
+// erase clears customer details of matching payments and their queued
+// webhooks. The caller holds r.mu.
+func (r *PaymentRepo) erase(match func(domain.Payment) bool) int {
+	var ids []string
+	for id, p := range r.byID {
+		if match(p) {
+			p.Customer = domain.Customer{}
+			r.byID[id] = p
+			ids = append(ids, id)
+		}
+	}
+	if r.outbox != nil {
+		r.outbox.scrubCustomer(ids)
+	}
+	return len(ids)
+}
+
 func (r *PaymentRepo) FindByReferences(_ context.Context, merchantID string, provider domain.Provider, ids, providerRefs []string) ([]domain.Payment, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()

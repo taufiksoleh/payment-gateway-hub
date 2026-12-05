@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -41,6 +42,7 @@ type App struct {
 	metricsServer *http.Server // nil when METRICS_ADDR=off
 	dispatcher    *notify.Dispatcher
 	payments      *usecase.PaymentService
+	compliance    *usecase.ComplianceService
 	repos         *repositories
 	db            *sql.DB       // nil with in-memory storage
 	redis         *redis.Client // nil without REDIS_URL
@@ -95,8 +97,11 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Logger:       log,
 	})
 
+	a.compliance = usecase.NewComplianceService(usecase.ComplianceServiceDeps{Payments: repos.payments, Audit: repos.audit})
+
 	router := httpapi.NewRouter(httpapi.Deps{
-		Payments: a.payments,
+		Compliance: a.compliance,
+		Payments:   a.payments,
 		Merchants: usecase.NewMerchantService(usecase.MerchantServiceDeps{
 			Merchants: repos.merchants,
 			Keys:      repos.apiKeys,
@@ -146,6 +151,7 @@ type repositories struct {
 	links        usecase.LinkRepository
 	fees         usecase.FeeRepository
 	savedMethods usecase.SavedMethodRepository
+	audit        usecase.AuditRepository
 	merchants    usecase.MerchantRepository
 	apiKeys      usecase.APIKeyRepository
 	creds        usecase.CredentialRepository
@@ -165,6 +171,7 @@ func (a *App) openStorage(ctx context.Context) (*repositories, error) {
 			links:        memory.NewLinkRepo(payments),
 			fees:         memory.NewFeeRepo(),
 			savedMethods: memory.NewSavedMethodRepo(),
+			audit:        memory.NewAuditRepo(),
 			orderClaims:  memory.NewOrderClaims(),
 			routing:      memory.NewRoutingRepo(),
 			merchants:    memory.NewMerchantRepo(),
@@ -176,9 +183,9 @@ func (a *App) openStorage(ctx context.Context) (*repositories, error) {
 		}, nil
 	}
 
-	cipher, err := secret.NewCipherFromBase64(a.cfg.EncryptionKey)
+	cipher, err := a.cipher(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("ENCRYPTION_KEY: %w", err)
+		return nil, err
 	}
 	db, err := postgres.Open(ctx, a.cfg.DatabaseURL, postgres.PoolConfig{
 		MaxOpenConns: a.cfg.DBMaxOpenConns,
@@ -194,14 +201,16 @@ func (a *App) openStorage(ctx context.Context) (*repositories, error) {
 	a.db = db
 
 	ob := postgres.NewOutboxStore(db)
+	payments := postgres.NewPaymentRepo(db, notify.EncodeEvent, cipher)
 	return &repositories{
-		payments:     postgres.NewPaymentRepo(db, notify.EncodeEvent),
+		payments:     payments,
 		orderClaims:  postgres.NewOrderClaims(db),
 		routing:      postgres.NewRoutingRepo(db),
-		settlements:  postgres.NewSettlementRepo(db),
+		settlements:  postgres.NewSettlementRepo(db, payments),
 		links:        postgres.NewLinkRepo(db),
 		fees:         postgres.NewFeeRepo(db),
-		savedMethods: postgres.NewSavedMethodRepo(db),
+		savedMethods: postgres.NewSavedMethodRepo(db, cipher),
+		audit:        postgres.NewAuditRepo(db),
 		merchants:    postgres.NewMerchantRepo(db),
 		apiKeys:      postgres.NewAPIKeyRepo(db),
 		creds:        postgres.NewCredentialRepo(db, cipher),
@@ -209,6 +218,50 @@ func (a *App) openStorage(ctx context.Context) (*repositories, error) {
 		outbox:       ob,
 		idempotency:  postgres.NewIdempotencyStore(db),
 	}, nil
+}
+
+// RotateKeys re-encrypts stored data under the current key; see
+// postgres.RotateKeys.
+func RotateKeys(ctx context.Context, cfg config.Config) (postgres.RotationResult, error) {
+	if cfg.DatabaseURL == "" {
+		return postgres.RotationResult{}, errors.New("DATABASE_URL is required to rotate keys")
+	}
+	a := &App{cfg: cfg}
+	c, err := a.cipher(ctx)
+	if err != nil {
+		return postgres.RotationResult{}, err
+	}
+	db, err := postgres.Open(ctx, cfg.DatabaseURL, postgres.PoolConfig{MaxOpenConns: 2, MaxIdleConns: 1})
+	if err != nil {
+		return postgres.RotationResult{}, err
+	}
+	defer db.Close()
+	if err := postgres.Migrate(ctx, db, migrations.FS); err != nil {
+		return postgres.RotationResult{}, fmt.Errorf("migrate: %w", err)
+	}
+	return postgres.RotateKeys(ctx, db, c)
+}
+
+// cipher builds the keyring from ENCRYPTION_KEY, or from the Vault-wrapped
+// ENCRYPTION_KEY_VAULT, plus any retired keys.
+func (a *App) cipher(ctx context.Context) (*secret.Cipher, error) {
+	if a.cfg.EncryptionKeyVault == "" {
+		c, err := secret.NewCipherFromBase64(a.cfg.EncryptionKey, a.cfg.RetiredKeys)
+		if err != nil {
+			return nil, fmt.Errorf("ENCRYPTION_KEY: %w", err)
+		}
+		return c, nil
+	}
+	key, err := secret.UnwrapWithVault(ctx, &http.Client{Timeout: 10 * time.Second},
+		a.cfg.VaultAddr, a.cfg.VaultToken, a.cfg.VaultTransitKey, a.cfg.EncryptionKeyVault)
+	if err != nil {
+		return nil, fmt.Errorf("ENCRYPTION_KEY_VAULT: %w", err)
+	}
+	c, err := secret.NewCipherFromBase64(base64.StdEncoding.EncodeToString(key), a.cfg.RetiredKeys)
+	if err != nil {
+		return nil, fmt.Errorf("ENCRYPTION_KEYS_RETIRED: %w", err)
+	}
+	return c, nil
 }
 
 func (a *App) openRedis(ctx context.Context) error {
@@ -318,6 +371,12 @@ func (a *App) housekeeping(ctx context.Context) {
 			a.purge(ctx, "delivered webhooks", func() (int64, error) {
 				return a.repos.outbox.Purge(ctx, now.Add(-outbox.DeliveredRetention))
 			})
+			if days := a.cfg.CustomerDataRetentionDays; days > 0 {
+				a.purge(ctx, "expired customer data", func() (int64, error) {
+					n, err := a.compliance.EraseExpiredCustomerData(ctx, time.Duration(days)*24*time.Hour)
+					return int64(n), err
+				})
+			}
 		}
 	}
 }

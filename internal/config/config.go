@@ -15,16 +15,24 @@ import (
 // Config holds the settings read from the environment at startup. The env
 // var name and default are noted per field.
 type Config struct {
-	HTTPAddr        string        // HTTP_ADDR, ":8080"
-	PublicURL       string        // PUBLIC_URL, "http://localhost:8080": the hub as customers reach it
-	MetricsAddr     string        // METRICS_ADDR, ":9090"; "off" disables
-	DatabaseURL     string        // DATABASE_URL, empty selects in-memory storage
-	DBMaxOpenConns  int           // DB_MAX_OPEN_CONNS, 20
-	DBMaxIdleConns  int           // DB_MAX_IDLE_CONNS, 5
-	EncryptionKey   string        // ENCRYPTION_KEY, required, base64 of 32 bytes
-	AdminToken      string        // ADMIN_TOKEN, required
-	LogLevel        slog.Level    // LOG_LEVEL, info
-	ShutdownTimeout time.Duration // SHUTDOWN_TIMEOUT, 15s
+	HTTPAddr       string // HTTP_ADDR, ":8080"
+	PublicURL      string // PUBLIC_URL, "http://localhost:8080": the hub as customers reach it
+	MetricsAddr    string // METRICS_ADDR, ":9090"; "off" disables
+	DatabaseURL    string // DATABASE_URL, empty selects in-memory storage
+	DBMaxOpenConns int    // DB_MAX_OPEN_CONNS, 20
+	DBMaxIdleConns int    // DB_MAX_IDLE_CONNS, 5
+	EncryptionKey  string // ENCRYPTION_KEY, base64 of 32 bytes; required unless ENCRYPTION_KEY_VAULT is set
+	RetiredKeys    string // ENCRYPTION_KEYS_RETIRED: comma-separated old keys still needed to read data
+
+	// The encryption key can instead be kept wrapped by Vault's transit
+	// engine; it is unwrapped once at startup.
+	EncryptionKeyVault string        // ENCRYPTION_KEY_VAULT: the key's Vault ciphertext, "vault:v1:..."
+	VaultAddr          string        // VAULT_ADDR
+	VaultToken         string        // VAULT_TOKEN
+	VaultTransitKey    string        // VAULT_TRANSIT_KEY, "hub"
+	AdminToken         string        // ADMIN_TOKEN, required
+	LogLevel           slog.Level    // LOG_LEVEL, info
+	ShutdownTimeout    time.Duration // SHUTDOWN_TIMEOUT, 15s
 
 	// Requests per minute; 0 disables the limit.
 	RateLimitMerchantPerMin int    // RATE_LIMIT_MERCHANT_PER_MIN, 600
@@ -32,6 +40,10 @@ type Config struct {
 	RateLimitAdminPerMin    int    // RATE_LIMIT_ADMIN_PER_MIN, 10
 	TrustProxy              bool   // TRUST_PROXY, false
 	RedisURL                string // REDIS_URL; when set, rate limits are shared by all instances
+
+	// CustomerDataRetentionDays erases customer details of finished payments
+	// this many days old; 0 keeps them.
+	CustomerDataRetentionDays int // CUSTOMER_DATA_RETENTION_DAYS, 0
 
 	// A provider channel is skipped by routing for ProviderCooldown after
 	// ProviderFailureThreshold consecutive timeouts or 5xx answers.
@@ -52,7 +64,13 @@ func Load() (Config, error) {
 		MetricsAddr:   getEnv("METRICS_ADDR", ":9090"),
 		DatabaseURL:   os.Getenv("DATABASE_URL"),
 		EncryptionKey: os.Getenv("ENCRYPTION_KEY"),
-		AdminToken:    os.Getenv("ADMIN_TOKEN"),
+		RetiredKeys:   os.Getenv("ENCRYPTION_KEYS_RETIRED"),
+
+		EncryptionKeyVault: os.Getenv("ENCRYPTION_KEY_VAULT"),
+		VaultAddr:          os.Getenv("VAULT_ADDR"),
+		VaultToken:         os.Getenv("VAULT_TOKEN"),
+		VaultTransitKey:    getEnv("VAULT_TRANSIT_KEY", "hub"),
+		AdminToken:         os.Getenv("ADMIN_TOKEN"),
 
 		MidtransSandboxURL: os.Getenv("MIDTRANS_SANDBOX_URL"),
 		XenditBaseURL:      os.Getenv("XENDIT_BASE_URL"),
@@ -71,6 +89,7 @@ func Load() (Config, error) {
 	}
 	cfg.ShutdownTimeout = timeout
 
+	cfg.CustomerDataRetentionDays = getInt("CUSTOMER_DATA_RETENTION_DAYS", 0, &errs)
 	cfg.ProviderFailureThreshold = getInt("PROVIDER_FAILURE_THRESHOLD", 5, &errs)
 	if cfg.ProviderFailureThreshold == 0 {
 		errs = append(errs, errors.New("PROVIDER_FAILURE_THRESHOLD: must be at least 1"))
@@ -92,8 +111,11 @@ func Load() (Config, error) {
 	if u, err := url.Parse(cfg.PublicURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.Path != "" && u.Path != "/" {
 		errs = append(errs, fmt.Errorf("PUBLIC_URL: must be an http(s) origin such as https://pay.example.com, got %q", cfg.PublicURL))
 	}
-	if cfg.EncryptionKey == "" {
-		errs = append(errs, errors.New("ENCRYPTION_KEY is required (generate with: openssl rand -base64 32)"))
+	switch {
+	case cfg.EncryptionKeyVault != "" && (cfg.VaultAddr == "" || cfg.VaultToken == ""):
+		errs = append(errs, errors.New("ENCRYPTION_KEY_VAULT needs VAULT_ADDR and VAULT_TOKEN"))
+	case cfg.EncryptionKeyVault == "" && cfg.EncryptionKey == "":
+		errs = append(errs, errors.New("ENCRYPTION_KEY is required (generate with: openssl rand -base64 32), or ENCRYPTION_KEY_VAULT"))
 	}
 	if cfg.AdminToken == "" {
 		errs = append(errs, errors.New("ADMIN_TOKEN is required"))

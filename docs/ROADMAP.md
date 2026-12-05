@@ -36,7 +36,7 @@ These hold for every step and decide what we do *not* build.
 | 3 ✅ | "My customers want to pay differently" | Payment links, hosted checkout, recurring payments | L |
 | 4 ✅ | "Fees eat my margin" | Fee tables, cost-aware routing, QRIS zero-MDR routing | M |
 | 5 | "Integration takes too long" | OpenAPI spec, SDKs, e-commerce plugins, merchant dashboard | L |
-| 6 | "Am I compliant?" | PDP data retention and erasure, audit log, SNAP readiness, KMS | M |
+| 6 ✅ | "Am I compliant?" | PDP data retention and erasure, audit log, SNAP readiness, KMS | M |
 | Console | "I'm not a developer; I just want to see my payments" | [Web console](#web-console) for merchants and operators, in three milestones alongside the phases | L |
 | — | "My gateway isn't supported" | More adapters, as demand appears | S each |
 
@@ -249,7 +249,20 @@ payments to the cheapest option leave money on the table.
 | **Web console** | See [Web console](#web-console) below |
 | **Test mode** | The `dev/` mock providers become a first-class sandbox, so merchants can simulate paid, expired and failed payments without vendor sandbox accounts |
 
-## Phase 6: compliance and trust
+## Phase 6: compliance and trust ✅
+
+Built in December 2026:
+
+| Item | How |
+|---|---|
+| Retention, erasure and export | `CUSTOMER_DATA_RETENTION_DAYS`, `POST /v1/customers/erase`, `GET /v1/customers/payments`. Blind indexes find customers in encrypted data |
+| Encrypted customer data | Name, email, phone and saved payment tokens, AES-256-GCM |
+| Audit log | Every successful change, `GET /v1/audit-log` |
+| Key management | Keyring with retired keys, `hub -rotate-keys`, and a Vault-wrapped key (`ENCRYPTION_KEY_VAULT`) |
+| SNAP readiness | `internal/gateway/snap` signature helpers |
+| Admin roles | Named operator accounts with roles, in the web console |
+
+The original plan follows.
 
 | Item | Why |
 |---|---|

@@ -51,6 +51,8 @@ tags:
     description: Shareable links to a hosted checkout, for merchants without a checkout of their own.
   - name: Customer pages
     description: HTML pages for shoppers, in Indonesian. Not for API clients.
+  - name: Compliance
+    description: Personal data requests (UU PDP) and the audit log.
   - name: Reconciliation
     description: Import vendors' settlement reports, find what doesn't add up, export for accounting.
   - name: Webhooks
@@ -786,6 +788,89 @@ paths:
               schema: { $ref: "#/components/schemas/Error" }
         "429": { $ref: "#/components/responses/RateLimited" }
         "502": { $ref: "#/components/responses/ProviderError" }
+
+  /v1/customers/payments:
+    get:
+      tags: [Compliance]
+      operationId: getCustomerPayments
+      summary: Export a customer's data
+      description: |
+        Every payment of yours whose customer has this email or phone, with
+        the customer details you hold, for a data access request under
+        Indonesia's personal data protection law (UU PDP). Email is matched
+        case-insensitively; phone numbers match in any Indonesian spelling
+        (`0812…`, `+62 812…`, `62812…`).
+      parameters:
+        - { name: email, in: query, schema: { type: string } }
+        - { name: phone, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: The customer's payments, newest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [payments]
+                properties:
+                  payments:
+                    type: array
+                    items: { $ref: "#/components/schemas/Payment" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /v1/customers/erase:
+    post:
+      tags: [Compliance]
+      operationId: eraseCustomer
+      summary: Erase a customer's data
+      description: |
+        Removes name, email and phone from every payment of yours whose
+        customer has this email or phone, and from webhooks not yet
+        delivered. Amounts, statuses and order ids stay: they are your
+        financial records. Not reversible.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                email: { type: string }
+                phone: { type: string }
+      responses:
+        "200":
+          description: How many payments were changed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [erased]
+                properties:
+                  erased: { type: integer }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /v1/audit-log:
+    get:
+      tags: [Compliance]
+      operationId: getAuditLog
+      summary: Who changed what
+      description: Every successful change made with your API keys (and by operators on your account), newest first. Request bodies are not recorded.
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: One page of entries.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuditLog" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+        "429": { $ref: "#/components/responses/RateLimited" }
 
   /v1/payment-methods:
     get:
@@ -1794,6 +1879,27 @@ components:
         consecutive_failures: { type: integer, minimum: 1 }
         last_failure_at: { type: string, format: date-time }
         open_until: { type: string, format: date-time }
+
+    AuditEntry:
+      type: object
+      required: [id, actor, action, target, status, created_at]
+      properties:
+        id: { type: string }
+        actor: { type: string, description: "`api_key:<key id>`, `admin`, or `console:<user id>`.", example: "api_key:key_8c1d2e3f4a5b" }
+        action: { type: string, description: "The route, e.g. `POST /v1/payments/{id}/refunds`." }
+        target: { type: string, description: The path acted on. }
+        status: { type: integer }
+        request_id: { type: string }
+        created_at: { type: string, format: date-time }
+
+    AuditLog:
+      type: object
+      required: [entries]
+      properties:
+        entries:
+          type: array
+          items: { $ref: "#/components/schemas/AuditEntry" }
+        next_cursor: { type: string }
 
     SavedPaymentMethod:
       type: object

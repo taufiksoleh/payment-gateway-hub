@@ -10,11 +10,12 @@ import (
 )
 
 type SettlementRepo struct {
-	db *sql.DB
+	db       *sql.DB
+	payments *PaymentRepo // reads payments, decrypting customer details
 }
 
-func NewSettlementRepo(db *sql.DB) *SettlementRepo {
-	return &SettlementRepo{db: db}
+func NewSettlementRepo(db *sql.DB, payments *PaymentRepo) *SettlementRepo {
+	return &SettlementRepo{db: db, payments: payments}
 }
 
 const settlementLineColumns = `id, merchant_id, batch_id, provider, type, reference, provider_ref,
@@ -194,7 +195,7 @@ func (r *SettlementRepo) ListUnsettled(ctx context.Context, merchantID string, f
 	if err != nil {
 		return nil, err
 	}
-	return collect(rows, scanPayment)
+	return collect(rows, r.payments.scan)
 }
 
 // unsettledQuery selects payments paid in [From, UnsettledBefore) that no

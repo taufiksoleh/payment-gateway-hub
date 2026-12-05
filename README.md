@@ -20,7 +20,8 @@ merchant's own vendor account.
 
 - Unified payment model: `virtual_account`, `qris`, `ewallet`, `retail_outlet`, `card`
 - Unified status: `pending → paid / failed / expired / cancelled → partially_refunded / refunded`
-- Merchants bring their own vendor accounts. Credentials are AES-256-GCM encrypted at rest
+- Merchants bring their own vendor accounts. Credentials, customer contact details and saved payment tokens are AES-256-GCM encrypted at rest, with key rotation and optional Vault-wrapped keys
+- Personal data tools for Indonesia's UU PDP: customer data export and erasure, automatic retention, and an audit log of every change
 - Verified vendor webhooks (Midtrans SHA-512, Xendit callback token, DOKU HMAC-SHA256)
 - Signed outbound webhooks to merchants (`X-Hub-Signature`), delivered through a transactional outbox: never lost on a crash, retried with exponential backoff
 - Idempotent payment creation per `order_id`
@@ -111,6 +112,54 @@ curl -s -X POST localhost:8080/v1/payment-methods/spm_.../charges -H "Authorizat
 - **Vendors:** supported through Xendit's reusable payment methods. Midtrans
   and DOKU answer `unsupported`, and routing skips them when
   `save_payment_method` is set.
+
+### Personal data and security
+
+**Encryption at rest.** Stored with AES-256-GCM under `ENCRYPTION_KEY`:
+gateway credentials, customer name, email and phone, and saved payment
+tokens.
+
+**Customer requests (UU PDP):**
+- **Export:** `GET /v1/customers/payments?email=` (or `phone=`) returns
+  everything you hold about a customer. Phone numbers match in any Indonesian
+  spelling.
+- **Erase:** `POST /v1/customers/erase` with `{"email": ...}` or
+  `{"phone": ...}` removes their details from payments and from undelivered
+  webhooks. Amounts, statuses and order ids stay, as your financial records.
+
+**Retention.** Set `CUSTOMER_DATA_RETENTION_DAYS` to erase customer details
+from finished payments older than that, hourly.
+
+**Audit log.** Every successful change (anything but `GET`) is recorded with
+who made it, the route, the path, the status and the request id, never the
+body. Read it with `GET /v1/audit-log`.
+
+**Rotating the encryption key:**
+
+1. Put a new key in `ENCRYPTION_KEY`.
+2. Move the old one to `ENCRYPTION_KEYS_RETIRED` (comma-separated) and
+   restart. Old data stays readable.
+3. Re-encrypt everything with the new key:
+
+   ```bash
+   docker compose run --rm hub -rotate-keys
+   ```
+
+4. When it reports `unreadable=0`, remove the retired key.
+
+**Keeping the key out of the environment.** Wrap it with Vault's transit
+engine instead:
+
+```bash
+vault write -field=ciphertext transit/encrypt/hub plaintext=$(openssl rand -base64 32)
+```
+
+Set the result as `ENCRYPTION_KEY_VAULT`, with `VAULT_ADDR`, `VAULT_TOKEN`
+and `VAULT_TRANSIT_KEY` (default `hub`). The hub unwraps the key once at
+startup.
+
+**SNAP.** `internal/gateway/snap` implements Bank Indonesia's SNAP request
+and notification signatures, for adapters moving to vendors' SNAP endpoints.
 
 ### Fees
 
@@ -380,6 +429,9 @@ code and the webhook you receive. A running hub serves it too:
 | POST | `/v1/payments/{id}/sync` | API key | Pull latest status from the vendor |
 | POST | `/v1/payments/{id}/refunds` | API key | Refund (`amount` optional, defaults to full) |
 | GET | `/v1/payments/export` | API key | Payments as CSV (same filters as listing) |
+| GET | `/v1/customers/payments` | API key | Export a customer's data (`email` or `phone`) |
+| POST | `/v1/customers/erase` | API key | Erase a customer's data |
+| GET | `/v1/audit-log` | API key | Who changed what |
 | GET | `/v1/payment-methods` | API key | Saved payment methods (`customer_ref` filter) |
 | GET, DELETE | `/v1/payment-methods/{id}` | API key | One saved method, or revoke it |
 | POST | `/v1/payment-methods/{id}/charges` | API key | Charge a saved method (recurring) |

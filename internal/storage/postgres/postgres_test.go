@@ -46,7 +46,7 @@ func TestRepositories(t *testing.T) {
 	cipher, _ := secret.NewCipher(bytes.Repeat([]byte{1}, 32))
 	merchants := postgres.NewMerchantRepo(db)
 	creds := postgres.NewCredentialRepo(db, cipher)
-	payments := postgres.NewPaymentRepo(db, notify.EncodeEvent)
+	payments := postgres.NewPaymentRepo(db, notify.EncodeEvent, cipher)
 
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	suffix := now.Format("150405.000000")
@@ -189,12 +189,32 @@ func TestRepositories(t *testing.T) {
 		storagetest.RunPendingRefundsContract(t, payments, m.ID, "pay_rfd_"+suffix+"_")
 	})
 
+	t.Run("customer data contract", func(t *testing.T) {
+		mm, _ := domain.NewMerchant("mch_cd_"+suffix, "Customers", "", "whsec", now)
+		if err := merchants.Create(ctx, mm); err != nil {
+			t.Fatal(err)
+		}
+		storagetest.RunCustomerDataContract(t, payments, postgres.NewOutboxStore(db), mm.ID, "cd_"+strings.ReplaceAll(suffix, ".", "")+"_")
+	})
+
+	t.Run("customer data is encrypted in the database", func(t *testing.T) {
+		var raw string
+		err := db.QueryRowContext(ctx, `SELECT customer_email FROM payments WHERE merchant_id = $1 AND customer_email <> '' LIMIT 1`, "mch_cd_"+suffix).Scan(&raw)
+		if err != nil || !strings.HasPrefix(raw, "enc:") || strings.Contains(raw, "@") {
+			t.Fatalf("customer_email stored as %q (%v)", raw, err)
+		}
+	})
+
+	t.Run("audit contract", func(t *testing.T) {
+		storagetest.RunAuditContract(t, postgres.NewAuditRepo(db), "mch_aud_"+suffix, "aud_"+strings.ReplaceAll(suffix, ".", "")+"_")
+	})
+
 	t.Run("saved method contract", func(t *testing.T) {
 		mm, _ := domain.NewMerchant("mch_spm_"+suffix, "Saved", "", "whsec", now)
 		if err := merchants.Create(ctx, mm); err != nil {
 			t.Fatal(err)
 		}
-		storagetest.RunSavedMethodContract(t, postgres.NewSavedMethodRepo(db), payments, mm.ID, "spm_"+strings.ReplaceAll(suffix, ".", "")+"_")
+		storagetest.RunSavedMethodContract(t, postgres.NewSavedMethodRepo(db, cipher), payments, mm.ID, "spm_"+strings.ReplaceAll(suffix, ".", "")+"_")
 	})
 
 	t.Run("fee contract", func(t *testing.T) {
@@ -202,7 +222,7 @@ func TestRepositories(t *testing.T) {
 		if err := merchants.Create(ctx, mm); err != nil {
 			t.Fatal(err)
 		}
-		storagetest.RunFeeContract(t, postgres.NewFeeRepo(db), payments, postgres.NewSettlementRepo(db), mm.ID, "fee_"+strings.ReplaceAll(suffix, ".", "")+"_")
+		storagetest.RunFeeContract(t, postgres.NewFeeRepo(db), payments, postgres.NewSettlementRepo(db, payments), mm.ID, "fee_"+strings.ReplaceAll(suffix, ".", "")+"_")
 	})
 
 	t.Run("link contract", func(t *testing.T) {
@@ -218,7 +238,7 @@ func TestRepositories(t *testing.T) {
 		if err := merchants.Create(ctx, mm); err != nil {
 			t.Fatal(err)
 		}
-		storagetest.RunSettlementContract(t, payments, postgres.NewSettlementRepo(db), mm.ID, "stl_"+strings.ReplaceAll(suffix, ".", "")+"_")
+		storagetest.RunSettlementContract(t, payments, postgres.NewSettlementRepo(db, payments), mm.ID, "stl_"+strings.ReplaceAll(suffix, ".", "")+"_")
 	})
 
 	t.Run("routing contract", func(t *testing.T) {
@@ -308,5 +328,67 @@ func TestMigrate_ConcurrentInstances(t *testing.T) {
 		if err := <-errs; err != nil {
 			t.Fatalf("instance %d: %v", i, err)
 		}
+	}
+}
+
+// TestRotateKeys rewrites data under a new key and keeps it readable.
+func TestRotateKeys(t *testing.T) {
+	url := os.Getenv("TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("TEST_DATABASE_URL not set")
+	}
+	ctx := context.Background()
+	db, err := postgres.Open(ctx, url, postgres.PoolConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := postgres.Migrate(ctx, db, migrations.FS); err != nil {
+		t.Fatal(err)
+	}
+
+	oldKey, newKey := bytes.Repeat([]byte{21}, 32), bytes.Repeat([]byte{22}, 32)
+	before, _ := secret.NewCipher(oldKey)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	suffix := now.Format("150405.000000")
+	m, _ := domain.NewMerchant("mch_rot_"+suffix, "Rotate", "", "whsec", now)
+	if err := postgres.NewMerchantRepo(db).Create(ctx, m); err != nil {
+		t.Fatal(err)
+	}
+	if err := postgres.NewCredentialRepo(db, before).Save(ctx, domain.GatewayCredential{
+		MerchantID: m.ID, Provider: domain.ProviderXendit, Environment: domain.EnvironmentSandbox,
+		Secrets: map[string]string{"secret_key": "xnd_x"}, CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := domain.NewPayment(domain.NewPaymentParams{
+		ID: "pay_rot_" + suffix, MerchantID: m.ID, OrderID: "rot-" + suffix, Provider: domain.ProviderXendit,
+		Method: domain.MethodQRIS, Channel: domain.ChannelQRIS, Amount: 1000,
+		Customer: domain.Customer{Name: "Budi", Email: "Budi@Example.com", Phone: "0812-1111"},
+	}, now)
+	if err := postgres.NewPaymentRepo(db, notify.EncodeEvent, before).Create(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+
+	after, _ := secret.NewCipher(newKey, oldKey)
+	res, err := postgres.RotateKeys(ctx, db, after)
+	if err != nil || res.Credentials < 1 || res.Payments < 1 {
+		t.Fatalf("rotate: %+v, %v", res, err)
+	}
+
+	onlyNew, _ := secret.NewCipher(newKey) // the old key retired
+	payments := postgres.NewPaymentRepo(db, notify.EncodeEvent, onlyNew)
+	got, err := payments.FindByID(ctx, p.ID)
+	if err != nil || got.Customer != p.Customer {
+		t.Fatalf("payment after rotation: %+v, %v", got, err)
+	}
+	if found, _ := payments.FindByCustomer(ctx, m.ID, "budi@example.com", ""); len(found) != 1 {
+		t.Fatalf("lookup hash not recomputed: %d", len(found))
+	}
+	if c, err := postgres.NewCredentialRepo(db, onlyNew).Find(ctx, m.ID, domain.ProviderXendit); err != nil || c.Secret("secret_key") != "xnd_x" {
+		t.Fatalf("credential after rotation: %v", err)
+	}
+	if res, _ := postgres.RotateKeys(ctx, db, onlyNew); res.Payments != 0 || res.Credentials != 0 {
+		t.Fatalf("second rotation rewrote data again: %+v", res)
 	}
 }
