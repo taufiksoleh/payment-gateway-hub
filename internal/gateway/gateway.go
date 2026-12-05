@@ -63,6 +63,10 @@ type CreatePaymentRequest struct {
 	Customer    domain.Customer
 	ExpiresAt   time.Time // zero: provider default
 	ReturnURL   string    // where hosted and e-wallet flows send the customer back
+	// NotifyURL is this payment's vendor notification URL on the hub, for
+	// vendors that take it per request (Duitku, Tripay). Empty when the
+	// hub's public URL is unknown.
+	NotifyURL string
 
 	// SaveMethod asks the provider to keep the payment method for later
 	// charges (Charger adapters only); CustomerRef is the merchant's own id
@@ -93,6 +97,11 @@ type StatusResult struct {
 	Status        domain.Status
 	FailureReason string // one of the domain.Failure* reasons, when Status failed
 	PaidAt        *time.Time
+}
+
+// WebhookPath is where a merchant's notifications from provider p arrive.
+func WebhookPath(p domain.Provider, merchantID string) string {
+	return "/webhooks/" + string(p) + "/" + merchantID
 }
 
 type WebhookRequest struct {

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/taufiksoleh/payment-gateway-hub/internal/domain"
+	"github.com/taufiksoleh/payment-gateway-hub/internal/gateway"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/outbox"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/platform/circuit"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/usecase"
@@ -324,7 +325,7 @@ func (h *Handler) renderGateways(w http.ResponseWriter, r *http.Request, a *usec
 		saved[c.Provider] = c
 	}
 	for _, p := range h.d.Providers {
-		row := gatewayRow{Provider: p, WebhookURL: h.d.PublicURL + "/webhooks/" + string(p) + "/" + a.Merchant.ID}
+		row := gatewayRow{Provider: p, WebhookURL: h.d.PublicURL + gateway.WebhookPath(p, a.Merchant.ID)}
 		if c, ok := saved[p]; ok {
 			row.Configured, row.Environment, row.UpdatedAt = true, c.Environment, c.UpdatedAt
 			for k := range c.Secrets {

@@ -7,6 +7,8 @@ const (
 	ProviderMidtrans Provider = "midtrans"
 	ProviderXendit   Provider = "xendit"
 	ProviderDOKU     Provider = "doku"
+	ProviderTripay   Provider = "tripay"
+	ProviderDuitku   Provider = "duitku"
 )
 
 type Environment string

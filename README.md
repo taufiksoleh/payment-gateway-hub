@@ -45,17 +45,21 @@ merchant's own vendor account.
 
 ## Supported channels
 
-| Method | Midtrans | Xendit | DOKU (hosted checkout) |
-|---|---|---|---|
-| `virtual_account` | bca, bni, bri, cimb, permata, mandiri¹ | bca, bni, bri, mandiri, permata, bsi, cimb | bca, mandiri, bri, bni, permata, cimb |
-| `qris` | qris | qris | qris |
-| `ewallet` | gopay, shopeepay | ovo, dana, shopeepay, linkaja | ovo, dana, shopeepay, linkaja |
-| `retail_outlet` | alfamart, indomaret | alfamart, indomaret | alfamart, indomaret |
-| `card` | — | — | card |
-| Refund API | ✅ | ✅ | — (dashboard) |
+| Method | Midtrans | Xendit | DOKU (hosted checkout) | Tripay² | Duitku² |
+|---|---|---|---|---|---|
+| `virtual_account` | bca, bni, bri, cimb, permata, mandiri¹ | bca, bni, bri, mandiri, permata, bsi, cimb | bca, mandiri, bri, bni, permata, cimb | bca, bni, bri, mandiri, permata, cimb, bsi | bca, bni, bri, mandiri, permata, cimb, bsi |
+| `qris` | qris | qris | qris | qris | qris |
+| `ewallet` | gopay, shopeepay | ovo, dana, shopeepay, linkaja | ovo, dana, shopeepay, linkaja | ovo, dana, shopeepay | ovo, dana, shopeepay, linkaja |
+| `retail_outlet` | alfamart, indomaret | alfamart, indomaret | alfamart, indomaret | alfamart, indomaret | alfamart, indomaret |
+| `card` | — | — | card | — | card |
+| Refund API | ✅ | ✅ | — (dashboard) | — | — |
 
 ¹ Mandiri bill payment: the customer pays with `action.biller_code` (company
 code) and `action.virtual_account_number` (bill key).
+
+² Built from the vendors' documentation and tested against recorded
+responses, but not yet run against their sandboxes. Both need the customer's
+email.
 
 ### Routing and failover
 
@@ -491,7 +495,7 @@ curl -s "localhost:8080/v1/payments?status=paid&provider=midtrans&created_from=2
 | Parameter | Meaning |
 |---|---|
 | `status` | `pending`, `paid`, `failed`, `expired`, `cancelled`, `partially_refunded` or `refunded` |
-| `provider` | `midtrans`, `xendit` or `doku` |
+| `provider` | `midtrans`, `xendit`, `doku`, `tripay`, `duitku` or `test` |
 | `method` | `virtual_account`, `qris`, `ewallet`, `retail_outlet` or `card` |
 | `order_id` | Your own order reference (exact match) |
 | `created_from`, `created_to` | RFC 3339 times. `from` is inclusive, `to` is exclusive. Encode `+` as `%2B`, or use `Z` |
@@ -556,13 +560,16 @@ logged as `refund retry rejected` for you to check in the vendor dashboard.
 Step-by-step setup for each provider (keys, webhook URL, sandbox testing,
 going live, troubleshooting): [docs/providers](docs/providers/README.md):
 [Midtrans](docs/providers/midtrans.md), [Xendit](docs/providers/xendit.md),
-[DOKU](docs/providers/doku.md).
+[DOKU](docs/providers/doku.md), [Tripay](docs/providers/tripay.md),
+[Duitku](docs/providers/duitku.md).
 
 | Provider | `secrets` keys |
 |---|---|
 | `midtrans` | `server_key` |
 | `xendit` | `secret_key`, `callback_token` |
 | `doku` | `client_id`, `secret_key` |
+| `tripay` | `api_key`, `private_key`, `merchant_code` |
+| `duitku` | `merchant_code`, `api_key` |
 
 ### Verifying hub webhooks (merchant side)
 
@@ -657,7 +664,7 @@ Each request ends with one `http request` line:
 The level follows the status: `INFO` below 400, `WARN` for 4xx, `ERROR` for
 5xx.
 
-Each call to Midtrans, Xendit or DOKU logs a `provider call` line with the same
+Each call to a vendor logs a `provider call` line with the same
 `request_id`: method, host, path, status and duration.
 
 With `LOG_LEVEL=debug`, both line types also include `request_body` and
@@ -760,7 +767,8 @@ internal/
   domain/                entities, value objects, business rules (no dependencies)
   usecase/               application services + ports (interfaces they need)
   gateway/               Gateway port, registry, shared HTTP helper
-    midtrans/ xendit/ doku/   one adapter per vendor
+    midtrans/ xendit/ doku/ tripay/ duitku/   one adapter per vendor
+    testgw/              the built-in "test" provider
     gatewaytest/         fake gateway for tests
   storage/
     postgres/            database/sql repositories + migrator
@@ -789,7 +797,7 @@ plugins/                 WooCommerce gateway and Laravel package
 
 Further reading:
 
-- [docs/providers](docs/providers/README.md): setting up Midtrans, Xendit and DOKU
+- [docs/providers](docs/providers/README.md): setting up Midtrans, Xendit, DOKU, Tripay and Duitku
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): layers, the dependency rule, SOLID in this codebase, and request flows
 - [docs/ADDING_A_GATEWAY.md](docs/ADDING_A_GATEWAY.md): a step-by-step guide to adding a vendor by hand
 - [sdk/README.md](sdk/README.md): client libraries and webhook verification in PHP, Node.js, Go and Python

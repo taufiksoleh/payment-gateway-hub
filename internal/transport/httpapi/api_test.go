@@ -47,8 +47,15 @@ type testServer struct {
 // rate limits) before the router is built.
 func newTestServer(t *testing.T, opts ...func(*httpapi.Deps)) *testServer {
 	t.Helper()
+	return newTestServerWith(t, nil, opts...)
+}
+
+// newTestServerWith also registers the extra gateways, such as real adapters
+// pointed at a local vendor stand-in.
+func newTestServerWith(t *testing.T, extra []gateway.Gateway, opts ...func(*httpapi.Deps)) *testServer {
+	t.Helper()
 	fake := gatewaytest.New("fake")
-	registry := gateway.NewRegistry(fake, testgw.New())
+	registry := gateway.NewRegistry(append([]gateway.Gateway{fake, testgw.New()}, extra...)...)
 	merchantRepo := memory.NewMerchantRepo()
 	credRepo := memory.NewCredentialRepo()
 	routing := memory.NewRoutingRepo()

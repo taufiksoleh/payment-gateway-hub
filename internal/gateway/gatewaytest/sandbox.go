@@ -48,6 +48,7 @@ func RunSandboxCheck(t *testing.T, g gateway.Gateway, cred domain.GatewayCredent
 		Customer:    domain.Customer{Name: "Sandbox Tester", Email: "sandbox@example.com", Phone: "+6281234567890"},
 		ExpiresAt:   time.Now().Add(time.Hour),
 		ReturnURL:   "https://example.com/return",
+		NotifyURL:   "https://example.com/webhooks/sandbox-check",
 	})
 	if err != nil {
 		t.Fatalf("create payment: %v", err)

@@ -152,7 +152,8 @@ func (h *handlers) providerWebhook(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	// "success" is the answer Tripay expects; other vendors only need a 200.
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "success": true})
 }
 
 type paymentListResponse struct {

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/taufiksoleh/payment-gateway-hub/internal/domain"
+	"github.com/taufiksoleh/payment-gateway-hub/internal/gateway"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/usecase"
 )
 
@@ -62,7 +63,7 @@ func toGatewayResponse(c domain.GatewayCredential) gatewayResponse {
 	return gatewayResponse{
 		Provider:    string(c.Provider),
 		Environment: string(c.Environment),
-		WebhookPath: "/webhooks/" + string(c.Provider) + "/" + c.MerchantID,
+		WebhookPath: gateway.WebhookPath(c.Provider, c.MerchantID),
 		CreatedAt:   c.CreatedAt,
 		UpdatedAt:   c.UpdatedAt,
 	}

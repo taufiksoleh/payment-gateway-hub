@@ -38,7 +38,7 @@ These hold for every step and decide what we do *not* build.
 | 5 ✅ | "Integration takes too long" | OpenAPI spec, SDKs, e-commerce plugins, merchant dashboard | L |
 | 6 ✅ | "Am I compliant?" | PDP data retention and erasure, audit log, SNAP readiness, KMS | M |
 | Console ✅ | "I'm not a developer; I just want to see my payments" | [Web console](#web-console) for merchants and operators, in three milestones alongside the phases | L |
-| — | "My gateway isn't supported" | More adapters, as demand appears | S each |
+| — | "My gateway isn't supported" | More adapters, as demand appears (Tripay and Duitku ✅) | S each |
 
 Phases 1 and 2 are the core value of a hub: a single gateway can't fail over
 to its competitor, and it can't reconcile across providers. Phase 0 comes first
@@ -50,7 +50,7 @@ Built in November 2026. One item still needs people with vendor accounts.
 
 | Item | Status |
 |---|---|
-| Sandbox checks for all three adapters | `make sandbox-test` built; **not yet run against live sandbox accounts** |
+| Sandbox checks for every adapter | `make sandbox-test` built; **not yet run against live sandbox accounts** |
 | `failure_reason` from provider responses | Done: Midtrans and Xendit codes mapped onto shared reasons |
 | Background refund reconciliation | Done: a refund whose answer was lost stays reserved and is resent with the same refund id until the vendor accepts it |
 | Require `Idempotency-Key` per merchant | Done: `PATCH /v1/settings` |
@@ -395,10 +395,18 @@ already exist when it starts.
 ## More gateways
 
 Add adapters when merchants ask for them, following
-[ADDING_A_GATEWAY.md](ADDING_A_GATEWAY.md). Candidates often used by Indonesian
-small businesses include iPaymu, Duitku, Tripay and Faspay. Check current
-market share and API quality before committing; this list isn't researched
-in depth.
+[ADDING_A_GATEWAY.md](ADDING_A_GATEWAY.md).
+
+| Gateway | Status |
+|---|---|
+| Tripay ✅ | Built in December 2026 from Tripay's docs: closed payments, callbacks, status. No refund API at Tripay. [Setup](providers/tripay.md) |
+| Duitku ✅ | Built in December 2026 from Duitku's docs, using its HMAC-SHA256 v2 signatures: inquiry, callbacks, status. No refund API at Duitku. [Setup](providers/duitku.md) |
+| iPaymu, Faspay | Candidates; check market share and API quality first |
+
+Like the first three adapters, Tripay and Duitku are tested against recorded
+responses and have `make sandbox-test` checks, but haven't been run against
+live sandbox accounts yet. Both take the notification URL with each payment,
+so the hub now passes `NotifyURL` to every adapter.
 
 ## Not planned
 

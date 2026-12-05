@@ -118,7 +118,9 @@ These rules are the contract. Breaking one breaks the hub in subtle ways.
    502 with the vendor's message.
 5. **Bad merchant input → `domain.Invalid(field, msg)`.** For example a
    missing phone number for OVO.
-6. **No storage, no logging of secrets, no global state.** Credentials
+6. **Vendors that take a notification URL per request** (Tripay, Duitku)
+   get it from `req.NotifyURL`. It is empty when the hub has no public URL.
+7. **No storage, no logging of secrets, no global state.** Credentials
    arrive on every call because each merchant has its own.
 
 ### Optional: refunds

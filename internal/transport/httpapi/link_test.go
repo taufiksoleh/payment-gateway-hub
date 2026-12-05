@@ -119,7 +119,8 @@ func TestCheckout_PayThroughSingleUseLink(t *testing.T) {
 		t.Fatalf("submit: %d %q", resp.StatusCode, statusPath)
 	}
 	created := fake.Creates[len(fake.Creates)-1]
-	if created.ReturnURL != "https://pay.example.test"+statusPath || created.Customer.Name != "Budi" || created.Amount != 75000 {
+	if created.ReturnURL != "https://pay.example.test"+statusPath || created.Customer.Name != "Budi" || created.Amount != 75000 ||
+		!strings.HasPrefix(created.NotifyURL, "https://pay.example.test/webhooks/fake/mch_") {
 		t.Fatalf("provider request: %+v", created)
 	}
 

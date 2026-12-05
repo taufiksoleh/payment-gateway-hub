@@ -593,6 +593,12 @@ paths:
         | `midtrans` | `server_key` |
         | `xendit` | `secret_key`, `callback_token` |
         | `doku` | `client_id`, `secret_key` |
+        | `tripay` | `api_key`, `private_key`, `merchant_code` |
+        | `duitku` | `merchant_code`, `api_key` |
+        | `test` | none (sandbox only) |
+
+        Tripay and Duitku take the notification URL with each payment, so
+        there is nothing to set in their dashboards.
       requestBody:
         required: true
         content:
@@ -1598,7 +1604,10 @@ paths:
         (`webhook_path` from `PUT /v1/gateways/{provider}`). The body is the
         vendor's own format and is verified with the merchant's credentials:
         Midtrans SHA-512 `signature_key`, Xendit `x-callback-token` header,
-        DOKU HMAC-SHA256 `Signature` header. Never rate limited.
+        DOKU HMAC-SHA256 `Signature` header, Tripay HMAC-SHA256
+        `X-Callback-Signature` header, Duitku HMAC-SHA256 `signature` form
+        field (Duitku posts `application/x-www-form-urlencoded`). Never rate
+        limited.
       security: []
       parameters:
         - $ref: "#/components/parameters/ProviderPath"
@@ -1622,6 +1631,7 @@ paths:
                 type: object
                 properties:
                   status: { type: string, const: ok }
+                  success: { type: boolean, const: true, description: The answer Tripay expects. }
         "401":
           description: "`invalid_signature`: the signature didn't verify, or the merchant has no credentials for this vendor."
           content:
@@ -1827,7 +1837,7 @@ components:
 
     Provider:
       type: string
-      enum: [doku, midtrans, xendit]
+      enum: [doku, duitku, midtrans, test, tripay, xendit]
     Environment:
       type: string
       enum: [sandbox, production]

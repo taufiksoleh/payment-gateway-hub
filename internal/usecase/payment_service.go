@@ -342,6 +342,9 @@ func (s *PaymentService) openAtProvider(ctx context.Context, p *domain.Payment, 
 		req.PaymentID, req.Amount, req.Currency = p.ID, p.Amount, p.Currency
 		req.Method, req.Channel, req.Description = p.Method, p.Channel, p.Description
 		req.Customer, req.ExpiresAt = p.Customer, p.ExpiresAt
+		if s.publicURL != "" {
+			req.NotifyURL = s.publicURL + gateway.WebhookPath(c.provider, p.MerchantID)
+		}
 		res, err := c.gw.CreatePayment(ctx, *c.cred, req)
 		s.recordHealth(ProviderKey{c.provider, p.Method, p.Channel}, err)
 		if err == nil {
