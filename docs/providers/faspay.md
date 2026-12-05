@@ -9,7 +9,7 @@ outlets are paid on that page.
 |---|---|
 | Secrets | `merchant_id`, `merchant_name`, `user_id`, `password` |
 | Sandbox API | `https://debit-sandbox.faspay.co.id` |
-| Production API | `https://web.faspay.co.id` by default; Faspay confirms the production host when it activates you. Set `FASPAY_PRODUCTION_URL` on the hub if yours differs |
+| Production API | `https://web.faspay.co.id` (the host Faspay's client libraries use; Faspay confirms it when it activates you). Set `FASPAY_PRODUCTION_URL` on the hub only if Faspay gives you another |
 | Signatures | `sha1(md5(user_id + password + bill_no))`, as Faspay specifies |
 | Webhook verification | `signature` field: `sha1(md5(user_id + password + bill_no + payment_status_code))`, plus a matching `merchant_id` |
 | Refunds via the hub | Not supported; Faspay Debit has no refund API |
