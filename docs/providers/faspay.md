@@ -66,6 +66,10 @@ payment's `expires_at`, capped at 30 days.
 | 8 | `cancelled` |
 | 0, 1, 4, 5, 9 | `pending` (the notification is acknowledged and ignored) |
 
+With a wrong `merchant_id`, `user_id` or `password`, Faspay answers with an
+empty body. The hub reports that as `502 provider_error` with HTTP 401
+inside, like other vendors' credential errors.
+
 Faspay's `response_code` 66 and 96 mean its system had a problem; the hub
 reports the payment's outcome as unknown (`502`) rather than failed, so a
 retry with the same idempotency key is safe.

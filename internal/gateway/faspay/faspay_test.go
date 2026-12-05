@@ -100,6 +100,17 @@ func TestCreatePayment_Errors(t *testing.T) {
 		t.Errorf("no phone: %v", err)
 	}
 
+	// Faspay's sandbox answers wrong credentials with an empty 200.
+	empty := newGateway(t, func(w http.ResponseWriter, r *http.Request) {})
+	_, err = empty.CreatePayment(ctx, cred, request(domain.MethodQRIS, domain.ChannelQRIS))
+	var pe *gateway.ProviderError
+	if !errors.As(err, &pe) || pe.StatusCode != http.StatusUnauthorized || gateway.OutcomeUnknown(err) {
+		t.Errorf("empty answer should read as rejected credentials: %v", err)
+	}
+	if _, err := empty.GetStatus(ctx, cred, gateway.PaymentRef{PaymentID: "pay_1", ProviderRef: "1"}); gateway.OutcomeUnknown(err) {
+		t.Errorf("empty status answer: %v", err)
+	}
+
 	broken := newGateway(t, func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"response_code":"96","response_desc":"System Malfunction"}`)
 	})

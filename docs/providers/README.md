@@ -116,6 +116,8 @@ The hub's error codes point at the cause:
 | Payment stays `pending` after paying | The notification URL isn't set or isn't reachable | Fix the URL; meanwhile `POST /v1/payments/{id}/sync` pulls the status |
 
 > **Status:** the adapters follow each provider's documentation and are
-> tested against recorded responses. The project hasn't yet run
-> `make sandbox-test` against live accounts. If a real sandbox rejects a
+> tested against recorded responses. Each one's create and status calls
+> have reached the live sandboxes with invalid keys and got a clean
+> credentials error back, so hosts and paths are right. The project hasn't
+> yet run `make sandbox-test` with real accounts. If a real sandbox rejects a
 > field, please open an issue with the provider's error message.

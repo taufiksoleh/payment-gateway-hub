@@ -50,7 +50,7 @@ Built in November 2026. One item still needs people with vendor accounts.
 
 | Item | Status |
 |---|---|
-| Sandbox checks for every adapter | `make sandbox-test` built for all seven vendors; **not yet run against live sandbox accounts**, which needs the vendor accounts of a merchant willing to run it |
+| Sandbox checks for every adapter | `make sandbox-test` built for all seven vendors. In December 2026 every adapter's create and status calls were sent to the live sandboxes with deliberately invalid keys: all seven hosts and paths answered with a clean credentials error (this caught Faspay answering with an empty body; fixed). **A full paid-payment run still needs real sandbox accounts**, which only a merchant can open |
 | `failure_reason` from provider responses | Done: Midtrans and Xendit codes mapped onto shared reasons |
 | Background refund reconciliation | Done: a refund whose answer was lost stays reserved and is resent with the same refund id until the vendor accepts it |
 | Require `Idempotency-Key` per merchant | Done: `PATCH /v1/settings` |

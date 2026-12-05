@@ -279,6 +279,16 @@ func (g *Gateway) call(ctx context.Context, cred domain.GatewayCredential, path 
 	if resp.StatusCode >= 300 {
 		return &gateway.ProviderError{Provider: domain.ProviderFaspay, StatusCode: resp.StatusCode, Message: string(bytes.TrimSpace(resp.Body))}
 	}
+	// Faspay answers a complete request from an unknown merchant, or with a
+	// wrong signature, with an empty 200 (seen on its sandbox). Report it as
+	// rejected credentials, not as an unknown outcome: that would blame
+	// Faspay's health for one merchant's wrong keys.
+	if len(bytes.TrimSpace(resp.Body)) == 0 {
+		return &gateway.ProviderError{
+			Provider: domain.ProviderFaspay, StatusCode: http.StatusUnauthorized,
+			Message: "empty response: Faspay answers this way when merchant_id, user_id or password is wrong",
+		}
+	}
 	return gateway.DecodeJSON(domain.ProviderFaspay, resp.Body, out)
 }
 
