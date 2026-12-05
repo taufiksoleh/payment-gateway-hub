@@ -37,7 +37,7 @@ These hold for every step and decide what we do *not* build.
 | 4 ✅ | "Fees eat my margin" | Fee tables, cost-aware routing, QRIS zero-MDR routing | M |
 | 5 | "Integration takes too long" | OpenAPI spec, SDKs, e-commerce plugins, merchant dashboard | L |
 | 6 ✅ | "Am I compliant?" | PDP data retention and erasure, audit log, SNAP readiness, KMS | M |
-| Console | "I'm not a developer; I just want to see my payments" | [Web console](#web-console) for merchants and operators, in three milestones alongside the phases | L |
+| Console ✅ | "I'm not a developer; I just want to see my payments" | [Web console](#web-console) for merchants and operators, in three milestones alongside the phases | L |
 | — | "My gateway isn't supported" | More adapters, as demand appears | S each |
 
 Phases 1 and 2 are the core value of a hub: a single gateway can't fail over
@@ -246,7 +246,7 @@ payments to the cheapest option leave money on the table.
 | **OpenAPI 3 spec** and generated docs ✅ | Done: [docs/api/openapi.yaml](api/openapi.yaml), served at `/docs`, kept in step with the code by tests. Postman and Insomnia import the document directly |
 | **SDKs:** PHP first, then Node.js, Go and Python | PHP (Laravel) is common among Indonesian SMB stacks. Each SDK includes webhook signature verification |
 | **Plugins:** WooCommerce, then Laravel | Lets non-developers adopt the hub |
-| **Web console** | See [Web console](#web-console) below |
+| **Web console** ✅ | Done: see [Web console](#web-console) below |
 | **Test mode** | The `dev/` mock providers become a first-class sandbox, so merchants can simulate paid, expired and failed payments without vendor sandbox accounts |
 
 ## Phase 6: compliance and trust ✅
@@ -260,7 +260,7 @@ Built in December 2026:
 | Audit log | Every successful change, `GET /v1/audit-log` |
 | Key management | Keyring with retired keys, `hub -rotate-keys`, and a Vault-wrapped key (`ENCRYPTION_KEY_VAULT`) |
 | SNAP readiness | `internal/gateway/snap` signature helpers |
-| Admin roles | Named operator accounts with roles, in the web console |
+| Admin roles | Named operator accounts and per-merchant team roles in the web console |
 
 The original plan follows.
 
@@ -273,7 +273,22 @@ The original plan follows.
 | **SNAP readiness** | Bank Indonesia's open API payment standard (SNAP) governs VA, direct debit and e-wallet APIs. Gateways such as DOKU publish SNAP migration guides. Adapters should target each gateway's SNAP endpoints as they become the default, without changing the hub's own API |
 | **Admin roles** | Replace the single admin token with named admin users and scoped permissions |
 
-## Web console
+## Web console ✅
+
+Built in December 2026, all three milestones (C1, C2 and C3) plus the
+operator console, at `/console/` (see the README's "Web console" section).
+Where the build differs from the plan below:
+
+| Plan | Built | Why |
+|---|---|---|
+| htmx for partial updates | Plain forms and full page loads, no JavaScript at all | The Content-Security-Policy can forbid every script |
+| argon2id passwords | PBKDF2-SHA256, 600,000 rounds (OWASP's figure) | Go's standard library has PBKDF2; argon2 would add a dependency |
+| 2FA required for owners and operators | Required for operators; optional for everyone else | Owners can turn it on from their profile; requiring it is a later setting |
+| `CONSOLE_ADDR` separate listener | `CONSOLE_ENABLED` only; the console shares the API's port | Put `/console/` behind a VPN or SSO proxy by path if needed |
+| Retire `ADMIN_TOKEN` | Kept for bootstrapping: `POST /v1/operators` and `POST /v1/merchants/{id}/console-invites` | Something has to create the first operator |
+| Audit every view of customer details; login alerts | Changes are audited; views and alerts are not yet | Follow-up |
+
+The original plan follows.
 
 **Problem.** Today everything is done with `curl`. The people who run a shop
 day to day (owners, finance, customer support) need to look up a payment,

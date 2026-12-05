@@ -1,0 +1,9 @@
+{{template "head" .}}
+<h1>Audit log</h1>
+{{with .Data}}
+{{if .Entries}}<table><tr><th>When</th><th>Who</th><th>Action</th><th>Target</th><th class="num">Status</th></tr>
+{{range .Entries}}<tr><td>{{when .CreatedAt}}</td><td>{{.Actor}}</td><td>{{.Action}}</td><td>{{.Target}}</td><td class="num">{{.Status}}</td></tr>{{end}}</table>
+{{else}}<p class="muted">Nothing recorded yet.</p>{{end}}
+<div class="pager">{{with .Next}}<a href="{{.}}">Next page →</a>{{end}}</div>
+{{end}}
+{{template "foot" .}}

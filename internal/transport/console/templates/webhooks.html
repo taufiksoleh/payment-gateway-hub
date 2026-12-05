@@ -1,0 +1,13 @@
+{{template "head" .}}
+<h1>Webhooks</h1>
+{{with .Data}}
+<div class="row" style="margin-bottom:12px">
+<a href="/console/webhooks">All</a> · <a href="/console/webhooks?status=pending">Pending</a> · <a href="/console/webhooks?status=delivered">Delivered</a> · <a href="/console/webhooks?status=dead">Dead</a>
+{{if and ($.Can "develop") (eq .Status "dead") .Webhooks}}<form method="post" action="/console/webhooks/replay" class="inline">{{template "csrf" $}}<button type="submit">Replay all dead</button></form>{{end}}
+</div>
+{{if .Webhooks}}<table><tr><th>Event</th><th>Type</th><th>Payment</th><th>Status</th><th class="num">Attempts</th><th>Last error</th><th>Created</th></tr>
+{{range .Webhooks}}<tr><td><a href="/console/webhooks/{{.ID}}">{{.ID}}</a></td><td>{{.Type}}</td><td><a href="/console/payments/{{.PaymentID}}">{{.PaymentID}}</a></td><td class="status {{.Status}}">{{.Status}}</td><td class="num">{{.Attempts}}</td><td>{{.LastError}}</td><td>{{when .CreatedAt}}</td></tr>{{end}}</table>
+{{else}}<p class="muted">No webhooks.</p>{{end}}
+<div class="pager">{{with .Next}}<a href="{{.}}">Next page →</a>{{end}}</div>
+{{end}}
+{{template "foot" .}}

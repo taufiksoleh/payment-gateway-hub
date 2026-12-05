@@ -1,0 +1,38 @@
+{{template "head" .}}
+<h1>Reconciliation</h1>
+{{with .Data}}
+{{with .Batch}}<div class="flash">Imported {{.Filename}}: {{.Lines}} rows, {{.Imported}} new, {{.Matched}} matched, {{.Unmatched}} unmatched, {{.Mismatched}} with a different amount.</div>{{end}}
+<form method="get" class="card row">
+<label><span>From</span><input type="date" name="from" value="{{.From}}"></label>
+<label><span>To</span><input type="date" name="to" value="{{.To}}"></label>
+<label><span>Provider</span><input type="text" name="provider" value="{{.Provider}}" size="10"></label>
+<label><button type="submit">Show</button></label>
+</form>
+{{with .Report}}
+<div class="grid">
+<div class="stat">Paid<b>{{.PaidCount}}</b><span class="muted">{{idr .PaidAmount}}</span></div>
+<div class="stat">Settled<b>{{.Settled.Count}}</b><span class="muted">net {{idr .Settled.Net}} · fees {{idr .Settled.Fee}}</span></div>
+<div class="stat">Refunds<b>{{.Refunds.Count}}</b><span class="muted">{{idr .Refunds.Net}}</span></div>
+<div class="stat">Other lines<b>{{.Other.Count}}</b><span class="muted">{{idr .Other.Net}}</span></div>
+</div>
+<h2>Paid but not settled before {{when .UnsettledBefore}} ({{.UnsettledCount}})</h2>
+{{template "paymentTable" .Unsettled}}
+<h2>Settlement lines naming no payment ({{.UnmatchedCount}})</h2>
+{{if .Unmatched}}<table><tr><th>Reference</th><th>Provider ref</th><th>Type</th><th class="num">Gross</th><th>Settled</th></tr>
+{{range .Unmatched}}<tr><td>{{.Reference}}</td><td>{{.ProviderRef}}</td><td>{{.Type}}</td><td class="num">{{idr .Gross}}</td><td>{{when .SettledAt}}</td></tr>{{end}}</table>{{else}}<p class="muted">None.</p>{{end}}
+<h2>Amount differs from the payment ({{.MismatchedCount}})</h2>
+{{if .Mismatched}}<table><tr><th>Payment</th><th class="num">Payment amount</th><th class="num">Settled gross</th><th>Settled</th></tr>
+{{range .Mismatched}}<tr><td><a href="/console/payments/{{.Line.PaymentID}}">{{.Line.Reference}}</a></td><td class="num">{{idr .PaymentAmount}}</td><td class="num">{{idr .Line.Gross}}</td><td>{{when .Line.SettledAt}}</td></tr>{{end}}</table>{{else}}<p class="muted">None.</p>{{end}}
+<h2>Fee differs from your fee schedule ({{.FeeMismatchedCount}})</h2>
+{{if .FeeMismatched}}<table><tr><th>Payment</th><th class="num">Expected fee</th><th class="num">Charged fee + tax</th></tr>
+{{range .FeeMismatched}}<tr><td><a href="/console/payments/{{.Line.PaymentID}}">{{.Line.Reference}}</a></td><td class="num">{{idr .Expected}}</td><td class="num">{{idr (add64 .Line.Fee .Line.Tax)}}</td></tr>{{end}}</table>{{else}}<p class="muted">None.</p>{{end}}
+{{end}}
+<p><a href="/console/exports/settlement-lines.csv?from={{.From}}&amp;to={{.To}}&amp;provider={{.Provider}}">Download settlement lines as CSV</a> · <a href="/console/exports/payments.csv?from={{.From}}&amp;to={{.To}}&amp;provider={{.Provider}}">Download payments as CSV</a></p>
+<h2>Import a settlement report</h2>
+<form method="post" action="/console/reconciliation/import" enctype="multipart/form-data" class="card row">{{template "csrf" $}}
+<label><span>Provider</span><select name="provider">{{range $.Data.Providers}}<option>{{.}}</option>{{end}}</select></label>
+<label><span>CSV file (the provider's own format)</span><input type="file" name="report" accept=".csv,text/csv" required></label>
+<label><button type="submit">Import</button></label>
+</form>
+{{end}}
+{{template "foot" .}}

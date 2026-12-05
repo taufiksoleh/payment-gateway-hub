@@ -1,0 +1,95 @@
+{{define "head"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>{{.Title}} · Hub console</title>
+<style>
+:root { --bg:#f6f7f9; --card:#fff; --text:#16181d; --muted:#5b616e; --line:#e3e6eb; --accent:#0f62fe; --ok:#1a7f37; --bad:#c62828; --warn:#9a6700; }
+@media (prefers-color-scheme: dark) { :root { --bg:#111317; --card:#1b1e24; --text:#eceef2; --muted:#a3a9b5; --line:#2c3038; --accent:#78a9ff; --ok:#56d364; --bad:#ff7b72; --warn:#e3b341; } }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+a { color:var(--accent); }
+.shell { display:flex; min-height:100vh; }
+nav.side { width:220px; flex:none; border-right:1px solid var(--line); background:var(--card); padding:16px 12px; }
+nav.side .brand { font-weight:700; margin:0 8px 4px; }
+nav.side .who { color:var(--muted); font-size:13px; margin:0 8px 12px; word-break:break-all; }
+nav.side a { display:block; padding:6px 8px; border-radius:6px; color:var(--text); text-decoration:none; }
+nav.side a.on { background:var(--bg); font-weight:600; }
+nav.side h4 { font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:16px 8px 4px; }
+main { flex:1; min-width:0; padding:24px 28px 48px; max-width:1100px; }
+main.narrow { max-width:420px; margin:48px auto; flex:none; width:100%; }
+h1 { font-size:22px; margin:0 0 16px; } h2 { font-size:17px; margin:24px 0 8px; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px 18px; margin-bottom:16px; }
+.muted { color:var(--muted); font-size:13px; }
+table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--line); border-radius:10px; overflow:hidden; margin-bottom:16px; }
+th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top; font-size:14px; }
+th { color:var(--muted); font-weight:600; font-size:12px; text-transform:uppercase; letter-spacing:.03em; }
+td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; }
+input[type=text], input[type=email], input[type=password], input[type=number], input[type=date], input[type=url], select, textarea { padding:7px 9px; border:1px solid var(--line); border-radius:6px; background:var(--card); color:var(--text); font:inherit; }
+textarea { width:100%; font:13px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; }
+label { display:block; margin:0 0 10px; } label > span { display:block; font-size:13px; color:var(--muted); margin-bottom:2px; }
+label.check { display:flex; gap:8px; align-items:center; }
+.stack input:not([type=checkbox]), .stack select { width:100%; }
+button { padding:7px 14px; border:0; border-radius:6px; background:var(--accent); color:#fff; font:inherit; font-weight:600; cursor:pointer; }
+button.secondary { background:transparent; color:var(--accent); border:1px solid var(--line); }
+button.danger { background:var(--bad); }
+form.inline { display:inline; }
+.row { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; }
+.grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(180px, 1fr)); gap:12px; margin-bottom:16px; }
+.stat { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+.stat b { display:block; font-size:20px; font-variant-numeric:tabular-nums; }
+.flash { background:var(--card); border:1px solid var(--ok); color:var(--ok); border-radius:8px; padding:10px 12px; margin-bottom:16px; }
+.error { background:var(--card); border:1px solid var(--bad); color:var(--bad); border-radius:8px; padding:10px 12px; margin-bottom:16px; }
+.secret { font:600 14px ui-monospace, SFMono-Regular, Menlo, monospace; word-break:break-all; background:var(--bg); padding:8px 10px; border-radius:6px; display:block; margin:6px 0; }
+.status { font-weight:600; }
+.status.paid, .status.refunded, .status.partially_refunded, .status.delivered, .status.matched, .status.closed, .status.active { color:var(--ok); }
+.status.failed, .status.expired, .status.cancelled, .status.dead, .status.open, .status.unmatched, .status.amount_mismatch, .status.deactivated { color:var(--bad); }
+.status.pending, .status.half_open { color:var(--warn); }
+dl.kv { display:grid; grid-template-columns:180px 1fr; gap:4px 12px; margin:0; } dl.kv dt { color:var(--muted); } dl.kv dd { margin:0; word-break:break-word; }
+td code { word-break:break-all; }
+pre { white-space:pre-wrap; word-break:break-all; font-size:13px; background:var(--bg); padding:10px; border-radius:6px; }
+img.qr { background:#fff; padding:8px; border-radius:8px; image-rendering:pixelated; }
+.pager { margin:8px 0 16px; }
+</style>
+</head>
+<body>
+{{if and .Actor .Actor.Session.Verified}}<div class="shell">
+<nav class="side">
+<div class="brand">Hub console</div>
+<div class="who">{{.Actor.User.Email}}{{with .Actor.Merchant}}<br>{{.Name}}{{if $.Actor.Role}} · {{$.Actor.Role}}{{end}}{{end}}</div>
+{{if .Actor.Merchant}}
+<a href="/console/" {{if eq .Active "overview"}}class="on"{{end}}>Overview</a>
+<a href="/console/payments" {{if eq .Active "payments"}}class="on"{{end}}>Payments</a>
+<a href="/console/webhooks" {{if eq .Active "webhooks"}}class="on"{{end}}>Webhooks</a>
+{{if .Can "finance"}}<h4>Finance</h4>
+<a href="/console/reconciliation" {{if eq .Active "reconciliation"}}class="on"{{end}}>Reconciliation</a>
+<a href="/console/links" {{if eq .Active "links"}}class="on"{{end}}>Payment links</a>
+<a href="/console/fees" {{if eq .Active "fees"}}class="on"{{end}}>Fees</a>{{end}}
+{{if .Can "develop"}}<h4>Developers</h4>
+<a href="/console/gateways" {{if eq .Active "gateways"}}class="on"{{end}}>Gateways</a>
+<a href="/console/routing" {{if eq .Active "routing"}}class="on"{{end}}>Routing</a>
+<a href="/console/keys" {{if eq .Active "keys"}}class="on"{{end}}>API keys</a>
+<a href="/console/settings" {{if eq .Active "settings"}}class="on"{{end}}>Settings</a>{{end}}
+<h4>Team</h4>
+{{if .Can "team"}}<a href="/console/team" {{if eq .Active "team"}}class="on"{{end}}>Members</a>{{end}}
+<a href="/console/audit" {{if eq .Active "audit"}}class="on"{{end}}>Audit log</a>
+{{if .Can "compliance"}}<a href="/console/customers" {{if eq .Active "customers"}}class="on"{{end}}>Customer data</a>{{end}}
+{{end}}
+{{if .Operator}}<h4>Hub</h4><a href="/console/ops" {{if eq .Active "ops"}}class="on"{{end}}>Operations</a>{{end}}
+<h4>You</h4>
+<a href="/console/profile" {{if eq .Active "profile"}}class="on"{{end}}>Profile</a>
+{{if .Actor.Teams}}<form method="post" action="/console/merchant" style="margin:8px">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<select name="merchant_id">{{range .Actor.Teams}}<option value="{{.ID}}" {{if and $.Actor.Merchant (eq .ID $.Actor.Merchant.ID)}}selected{{end}}>{{.Name}}</option>{{end}}</select>
+<button class="secondary" type="submit">Switch</button></form>{{end}}
+<form method="post" action="/console/logout" style="margin:8px"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="secondary" type="submit">Sign out</button></form>
+</nav>
+<main>
+{{else}}<main class="narrow">{{end}}
+{{with .Flash}}<div class="flash">{{.}}</div>{{end}}
+{{with .Error}}<div class="error">{{.}}</div>{{end}}
+{{end}}
+{{define "foot"}}</main>{{if and .Actor .Actor.Session.Verified}}</div>{{end}}</body></html>{{end}}
+{{define "csrf"}}<input type="hidden" name="csrf" value="{{.CSRF}}">{{end}}

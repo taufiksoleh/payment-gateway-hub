@@ -1,0 +1,33 @@
+{{template "head" .}}
+<h1>Operations</h1>
+{{with .Data}}
+{{with .NewAPIKey}}<div class="card"><b>Merchant {{$.Data.NewMerchID}} created.</b> Its API key — hand it over now; it won't be shown again:<code class="secret">{{.}}</code></div>{{end}}
+{{with .Backlog}}<div class="grid">
+<div class="stat">Webhooks pending<b>{{.Pending}}</b>{{if not .OldestPendingAt.IsZero}}<span class="muted">oldest {{when .OldestPendingAt}}</span>{{end}}</div>
+<div class="stat">Webhooks dead<b>{{.Dead}}</b></div>
+</div>{{end}}
+<h2>Merchants</h2>
+<table><tr><th>Name</th><th>Id</th><th>Created</th><th></th></tr>
+{{range .Merchants}}<tr><td><a href="/console/ops/merchants/{{.ID}}">{{.Name}}</a></td><td>{{.ID}}</td><td>{{when .CreatedAt}}</td>
+<td><form method="post" action="/console/merchant" class="inline">{{template "csrf" $}}<input type="hidden" name="merchant_id" value="{{.ID}}"><button class="secondary" type="submit">Open console</button></form></td></tr>{{end}}</table>
+<div class="pager">{{with .Next}}<a href="{{.}}">Next page →</a>{{end}}</div>
+<form method="post" action="/console/ops/merchants" class="card row">{{template "csrf" $}}
+<label><span>New merchant name</span><input type="text" name="name" required></label>
+<label><span>Webhook URL (optional)</span><input type="url" name="webhook_url"></label>
+<label><button type="submit">Create merchant</button></label>
+</form>
+<h2>Provider health</h2>
+{{if .Health}}<table><tr><th>Provider</th><th>Method</th><th>Channel</th><th>State</th><th class="num">Failures</th><th>Last failure</th></tr>
+{{range .Health}}<tr><td>{{.Key.Provider}}</td><td>{{.Key.Method}}</td><td>{{.Key.Channel}}</td><td class="status {{.State}}">{{.State}}</td><td class="num">{{.ConsecutiveFailures}}</td><td>{{when .LastFailure}}</td></tr>{{end}}</table>
+{{else}}<p class="muted">No failures recorded.</p>{{end}}
+<h2>Operators</h2>
+<table><tr><th>Name</th><th>Email</th><th>2FA</th><th>Since</th></tr>
+{{range .Operators}}<tr><td>{{.Name}}</td><td>{{.Email}}</td><td>{{if .TOTPSecret}}on{{else}}off{{end}}</td><td>{{when .CreatedAt}}</td></tr>{{end}}</table>
+<form method="post" action="/console/ops/operators" class="card row">{{template "csrf" $}}
+<label><span>Name</span><input type="text" name="name" required></label>
+<label><span>Email</span><input type="email" name="email" required></label>
+<label><span>Initial password (12+ characters)</span><input type="password" name="password" required minlength="12" autocomplete="new-password"></label>
+<label><button type="submit">Add operator</button></label>
+</form>
+{{end}}
+{{template "foot" .}}

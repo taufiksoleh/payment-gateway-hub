@@ -171,7 +171,7 @@ func (o *Outbox) List(_ context.Context, merchantID string, f outbox.ListFilter)
 			continue
 		}
 		d := e.delivery()
-		if f.Status != "" && d.Status() != f.Status {
+		if (f.Status != "" && d.Status() != f.Status) || (f.PaymentID != "" && d.PaymentID != f.PaymentID) {
 			continue
 		}
 		d.Payload = nil // only Find returns payloads

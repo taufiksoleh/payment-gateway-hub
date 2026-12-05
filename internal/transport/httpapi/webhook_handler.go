@@ -59,9 +59,10 @@ func (h *handlers) listWebhooks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	page, err := h.webhooks.List(r.Context(), merchantFrom(r.Context()).ID, usecase.ListWebhooksInput{
-		Status: outbox.Status(q.Get("status")),
-		Limit:  limit,
-		Cursor: q.Get("cursor"),
+		Status:    outbox.Status(q.Get("status")),
+		PaymentID: q.Get("payment_id"),
+		Limit:     limit,
+		Cursor:    q.Get("cursor"),
 	})
 	if err != nil {
 		writeError(w, r, err)
@@ -101,4 +102,21 @@ func (h *handlers) replayDeadWebhooks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]int64{"replayed": n})
+}
+
+// GET /v1/payments/{id}/events: the payment's status changes, as the webhooks
+// they produced, newest first.
+func (h *handlers) paymentEvents(w http.ResponseWriter, r *http.Request) {
+	merchantID := merchantFrom(r.Context()).ID
+	p, err := h.payments.Get(r.Context(), merchantID, r.PathValue("id"))
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	page, err := h.webhooks.List(r.Context(), merchantID, usecase.ListWebhooksInput{PaymentID: p.ID, Limit: usecase.MaxPageSize})
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"events": mapSlice(page.Webhooks, toWebhookResponse)})
 }

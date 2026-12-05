@@ -37,8 +37,9 @@ merchant's own vendor account.
 - Checkout branding: your logo and colour on checkout and status pages
 - Fee tables per vendor from your own contract: each payment's estimated fee, routing to the cheapest vendor, fee reports, and settlement lines charged differently flagged
 - Settlement reconciliation: import each vendor's settlement report, match it to payments, and list what was paid but never settled, settled but unknown, or settled for the wrong amount. CSV exports for accounting
+- Web console at `/console/` for merchants' teams (owner, developer, finance and viewer roles) and the hub's operators: payments, refunds, webhooks, gateways, keys, routing, reconciliation, links, fees, audit log and customer data, with two-factor sign-in
 - Prometheus metrics on a separate port: HTTP, providers, payments, webhook delivery and backlog, rate limits
-- Plain Go: standard library router, `database/sql`, `log/slog`. One external dependency (pgx)
+- Plain Go: standard library router, `database/sql`, `log/slog`, `html/template`. Few dependencies: pgx, the Prometheus client, go-redis and a QR encoder
 
 ## Supported channels
 
@@ -602,6 +603,7 @@ curl -s -X DELETE localhost:8080/v1/api-keys/key_... -H "Authorization: Bearer $
 | Per merchant | Every authenticated `/v1` request | 600/min | `RATE_LIMIT_MERCHANT_PER_MIN` |
 | Per client IP | Every `/v1` request, checked **before** authentication | 1200/min | `RATE_LIMIT_IP_PER_MIN` |
 | Admin | `POST /v1/merchants`, per client IP (failed token guesses count) | 10/min | `RATE_LIMIT_ADMIN_PER_MIN` |
+| Console sign-in | `/console/login`, two-factor codes and invite acceptance, per client IP | 10/min | `RATE_LIMIT_CONSOLE_SIGNIN_PER_MIN` |
 
 - **Bursts:** about 10 seconds' worth of requests can arrive at once (rate ÷ 6, minimum 5). Set a limit to `0` to disable it.
 - **Never limited:** vendor webhooks (`/webhooks/...`), because vendors share IPs across all merchants and throttling them would delay payment updates. Also `/healthz`.
@@ -640,6 +642,48 @@ Secrets are always redacted: any field or query parameter whose name contains
 `card_number` is logged as `[REDACTED]`, and headers are never logged.
 Customer names, emails and phone numbers are not redacted, so don't run debug
 logging in production.
+
+### Web console
+
+The hub serves a web console at `/console/` for people who don't use the
+API: shop owners, finance and support staff, and whoever runs the hub.
+
+- **Teams and roles.** Each merchant has a team. Roles: **owner** (everything,
+  including the team), **developer** (gateways, API keys, webhooks, routing,
+  settings), **finance** (refunds, reconciliation, payment links, fees,
+  exports) and **viewer** (read-only, customer details masked). Every page
+  calls the same use cases as the API, so a refund from the console follows
+  the same rules.
+- **Operators** run the hub: they create merchants, issue API keys, invite
+  each merchant's first owner and watch provider health and the webhook
+  backlog. They can open any merchant read-only, and must turn on two-factor
+  sign-in before using the console.
+- **Security.** Passwords are hashed with PBKDF2-SHA256 (600,000 rounds).
+  Optional TOTP two-factor sign-in, with a QR code for authenticator apps.
+  Sessions are server-side, behind an `HttpOnly`, `SameSite=Strict` cookie
+  that is `Secure` when `PUBLIC_URL` is https. Every form carries a CSRF
+  token and cross-site posts are refused. Pages use no JavaScript and a
+  strict Content-Security-Policy. Sign-in attempts are rate limited per IP.
+  Every change made in the console is written to the audit log as
+  `console:<user id>`.
+
+Bootstrap it with the admin token: create the first operator, then sign in
+at `/console/login`.
+
+```bash
+curl -X POST localhost:8080/v1/operators -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -d '{"email":"ops@example.com","name":"Ops","password":"choose-a-long-password"}'
+```
+
+Or invite a merchant's owner directly; the response holds a one-time link,
+valid for 7 days, that you send to them (the hub sends no email):
+
+```bash
+curl -X POST localhost:8080/v1/merchants/$MERCHANT_ID/console-invites \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -d '{"email":"owner@toko.example"}'
+```
+
+Set `CONSOLE_ENABLED=false` to turn the console off.
 
 ### Metrics
 
@@ -697,6 +741,8 @@ internal/
     memory/              in-memory repositories (tests, local dev)
   transport/
     httpapi/             REST handlers, middleware, error mapping
+    console/             web console: server-rendered pages, sessions, roles
+    csvexport/           CSV rows shared by API and console exports
     dto/                 public JSON shapes (API + outbound webhooks)
   outbox/                transactional outbox: message, store port, retry policy (+ contract test)
   notify/                event encoding, signing, and the dispatcher that delivers the outbox

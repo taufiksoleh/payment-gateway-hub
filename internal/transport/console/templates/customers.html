@@ -1,0 +1,22 @@
+{{template "head" .}}
+<h1>Customer data</h1>
+{{with .Data}}
+<p class="muted">Find a customer's payments to answer an access request, or erase their name, email and phone from every payment (payments themselves are kept for accounting).</p>
+<form method="get" class="card row">
+<label><span>Email</span><input type="email" name="email" value="{{.Email}}"></label>
+<label><span>Phone</span><input type="text" name="phone" value="{{.Phone}}"></label>
+<label><button type="submit">Find</button></label>
+</form>
+{{if .ErasedDone}}<div class="flash">Erased customer details from {{.Erased}} payments.</div>{{end}}
+{{if .Searched}}
+<h2>{{len .Payments}} payments</h2>
+{{if .Payments}}<table><tr><th>Order</th><th>Name</th><th>Email</th><th>Phone</th><th class="num">Amount</th><th>Created</th></tr>
+{{range .Payments}}<tr><td><a href="/console/payments/{{.ID}}">{{.OrderID}}</a></td><td>{{.Customer.Name}}</td><td>{{.Customer.Email}}</td><td>{{.Customer.Phone}}</td><td class="num">{{idr .Amount}}</td><td>{{when .CreatedAt}}</td></tr>{{end}}</table>
+<form method="post" action="/console/customers/erase" class="card row">{{template "csrf" $}}
+<input type="hidden" name="email" value="{{.Email}}"><input type="hidden" name="phone" value="{{.Phone}}">
+<label><span>Type ERASE to confirm; this can't be undone</span><input type="text" name="confirm" required></label>
+<label><button class="danger" type="submit">Erase this customer's details</button></label>
+</form>{{end}}
+{{end}}
+{{end}}
+{{template "foot" .}}

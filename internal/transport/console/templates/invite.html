@@ -1,0 +1,9 @@
+{{template "head" .}}
+<h1>{{.Title}}</h1>
+{{with .Data}}<p>You're invited to join <b>{{.Merchant}}</b> as <b>{{.Role}}</b> with <b>{{.Email}}</b>.</p>{{end}}
+<form method="post" class="card stack">
+<label><span>Your name (new accounts)</span><input type="text" name="name" autocomplete="name"></label>
+<label><span>Password (at least 12 characters; your current one if you already have an account)</span><input type="password" name="password" required minlength="12" autocomplete="new-password"></label>
+<button type="submit">Join the team</button>
+</form>
+{{template "foot" .}}

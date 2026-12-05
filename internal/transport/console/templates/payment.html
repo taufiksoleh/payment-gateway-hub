@@ -1,0 +1,41 @@
+{{template "head" .}}
+{{with .Data}}{{$p := .Payment}}
+<h1>Payment {{$p.OrderID}}</h1>
+<div class="card"><dl class="kv">
+<dt>Status</dt><dd class="status {{$p.Status}}">{{$p.Status}}{{with $p.FailureReason}} — {{.}}{{end}}</dd>
+<dt>Payment id</dt><dd>{{$p.ID}}</dd>
+<dt>Amount</dt><dd>{{idr $p.Amount}}</dd>
+{{if $p.RefundedAmount}}<dt>Refunded</dt><dd>{{idr $p.RefundedAmount}}</dd>{{end}}
+{{if $p.PendingRefundAmount}}<dt>Refund in progress</dt><dd>{{idr $p.PendingRefundAmount}}</dd>{{end}}
+{{with $p.EstimatedFee}}<dt>Estimated fee</dt><dd>{{idr (deref .)}}</dd>{{end}}
+<dt>Provider</dt><dd>{{$p.Provider}}{{with $p.ProviderRef}} · {{.}}{{end}}</dd>
+<dt>Method</dt><dd>{{$p.Method}} / {{$p.Channel}}</dd>
+{{range $p.ProviderAttempts}}<dt>Failed over from</dt><dd>{{.Provider}}: {{.Error}}</dd>{{end}}
+{{with $p.Description}}<dt>Description</dt><dd>{{.}}</dd>{{end}}
+{{with $p.Action.VirtualAccountNumber}}<dt>VA number</dt><dd>{{.}}</dd>{{end}}
+{{with $p.Action.PaymentCode}}<dt>Payment code</dt><dd>{{.}}</dd>{{end}}
+{{with $p.Action.RedirectURL}}<dt>Checkout</dt><dd>{{.}}</dd>{{end}}
+{{with .StatusURL}}<dt>Customer status page</dt><dd>{{.}}</dd>{{end}}
+{{with $p.LinkID}}<dt>Payment link</dt><dd>{{.}}</dd>{{end}}
+<dt>Customer</dt><dd>{{if $.Can "view_customers"}}{{$p.Customer.Name}} {{$p.Customer.Email}} {{$p.Customer.Phone}}{{else}}{{mask $p.Customer.Name}} {{mask $p.Customer.Email}} {{mask $p.Customer.Phone}}{{end}}</dd>
+<dt>Created</dt><dd>{{when $p.CreatedAt}}</dd>
+<dt>Paid</dt><dd>{{whenp $p.PaidAt}}</dd>
+<dt>Expires</dt><dd>{{when $p.ExpiresAt}}</dd>
+</dl></div>
+{{if $.Can "refund"}}
+<div class="row">
+<form method="post" action="/console/payments/{{$p.ID}}/sync" class="inline">{{template "csrf" $}}<button class="secondary" type="submit">Pull status from {{$p.Provider}}</button></form>
+</div>
+{{if .Refundable}}<h2>Refund</h2>
+<form method="post" action="/console/payments/{{$p.ID}}/refund" class="card row">{{template "csrf" $}}
+<label><span>Amount (empty: all {{idr .Refundable}})</span><input type="number" name="amount" min="1" max="{{.Refundable}}"></label>
+<label><span>Reason</span><input type="text" name="reason" maxlength="200"></label>
+<label><button class="danger" type="submit">Refund</button></label>
+</form>{{end}}
+{{end}}
+<h2>Webhook events</h2>
+{{if .Events}}<table><tr><th>Event</th><th>Type</th><th>Status</th><th class="num">Attempts</th><th>Created</th></tr>
+{{range .Events}}<tr><td><a href="/console/webhooks/{{.ID}}">{{.ID}}</a></td><td>{{.Type}}</td><td class="status {{.Status}}">{{.Status}}</td><td class="num">{{.Attempts}}</td><td>{{when .CreatedAt}}</td></tr>{{end}}</table>
+{{else}}<p class="muted">No events yet.</p>{{end}}
+{{end}}
+{{template "foot" .}}

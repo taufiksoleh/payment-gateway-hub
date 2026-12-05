@@ -1,0 +1,18 @@
+{{template "head" .}}
+<h1>Fees</h1>
+{{with .Data}}
+<p class="muted">Your contracted fees at each provider, used for fee estimates, cheapest routing and fee checks during reconciliation. <code>bps</code> is basis points (100 = 1%); <code>tax_bps</code> is the tax on the fee (1100 = 11% PPN). Save an empty <code>rules</code> list to delete a schedule.</p>
+<h2>Fee report {{.From}} to {{.To}}</h2>
+{{if .Report}}<table><tr><th>Provider</th><th>Method</th><th class="num">Payments</th><th class="num">Amount</th><th class="num">Estimated fees</th><th class="num">Settled fees</th></tr>
+{{range .Report}}<tr><td>{{.Provider}}</td><td>{{.Method}}</td><td class="num">{{.Payments}}</td><td class="num">{{idr .Amount}}</td><td class="num">{{idr .EstimatedFees}}</td><td class="num">{{idr .SettledFees}}</td></tr>{{end}}</table>
+{{else}}<p class="muted">No paid payments in this period.</p>{{end}}
+{{range .Schedules}}
+<h2>{{.Provider}}</h2>
+<form method="post" action="/console/fees" class="card">{{template "csrf" $}}
+<input type="hidden" name="provider" value="{{.Provider}}">
+<textarea name="schedule" rows="10" spellcheck="false">{{.JSON}}</textarea>
+<p><button type="submit">Save {{.Provider}} fees</button> {{if not .UpdatedAt.IsZero}}<span class="muted">Updated {{when .UpdatedAt}}</span>{{end}}</p>
+</form>
+{{end}}
+{{end}}
+{{template "foot" .}}

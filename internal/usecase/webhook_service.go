@@ -20,9 +20,10 @@ func NewWebhookService(webhooks WebhookRepository) *WebhookService {
 }
 
 type ListWebhooksInput struct {
-	Status outbox.Status // empty: any
-	Limit  int
-	Cursor string
+	Status    outbox.Status // empty: any
+	PaymentID string        // empty: any
+	Limit     int
+	Cursor    string
 }
 
 type WebhookPage struct {
@@ -40,7 +41,7 @@ func (s *WebhookService) List(ctx context.Context, merchantID string, in ListWeb
 		return nil, err
 	}
 	items, err := s.webhooks.List(ctx, merchantID, outbox.ListFilter{
-		Status: in.Status, Limit: limit + 1, Cursor: in.Cursor,
+		Status: in.Status, PaymentID: in.PaymentID, Limit: limit + 1, Cursor: in.Cursor,
 	})
 	if err != nil {
 		return nil, err

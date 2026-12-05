@@ -1,0 +1,19 @@
+{{define "paymentTable"}}{{if .}}<table><tr><th>Order</th><th>Provider</th><th>Method</th><th class="num">Amount</th><th>Status</th><th>Created</th></tr>
+{{range .}}<tr><td><a href="/console/payments/{{.ID}}">{{.OrderID}}</a></td><td>{{.Provider}}</td><td>{{.Method}} / {{.Channel}}</td><td class="num">{{idr .Amount}}</td><td class="status {{.Status}}">{{.Status}}</td><td>{{when .CreatedAt}}</td></tr>{{end}}</table>
+{{else}}<p class="muted">No payments.</p>{{end}}{{end}}
+{{template "head" .}}
+<h1>Payments</h1>
+{{with .Data}}
+<form method="get" class="card row">
+<label><span>Order id</span><input type="text" name="order_id" value="{{.Query.Get "order_id"}}"></label>
+<label><span>Status</span><select name="status"><option value="">Any</option>{{$s := .Query.Get "status"}}{{range .Statuses}}<option value="{{.}}" {{if eq (print .) $s}}selected{{end}}>{{.}}</option>{{end}}</select></label>
+<label><span>Provider</span><input type="text" name="provider" value="{{.Query.Get "provider"}}" size="10"></label>
+<label><span>From</span><input type="date" name="from" value="{{.Query.Get "from"}}"></label>
+<label><span>To</span><input type="date" name="to" value="{{.Query.Get "to"}}"></label>
+<label><button type="submit">Filter</button></label>
+</form>
+{{template "paymentTable" .Payments}}
+<div class="pager">{{with .Next}}<a href="{{.}}">Next page →</a>{{end}}</div>
+{{if $.Can "finance"}}<p><a href="/console/exports/payments.csv?{{.Query.Encode}}">Download these payments as CSV</a></p>{{end}}
+{{end}}
+{{template "foot" .}}

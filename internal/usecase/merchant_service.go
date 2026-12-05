@@ -116,6 +116,7 @@ func (s *MerchantService) DeleteCredential(ctx context.Context, merchantID strin
 // as they are.
 type MerchantSettings struct {
 	RequireIdempotencyKey *bool
+	WebhookURL            *string // "" stops webhook delivery
 	BrandColor            *string // "" resets to the default
 	LogoURL               *string
 }
@@ -127,6 +128,12 @@ func (s *MerchantService) UpdateSettings(ctx context.Context, merchantID string,
 	}
 	if in.RequireIdempotencyKey != nil {
 		m.RequireIdempotencyKey = *in.RequireIdempotencyKey
+	}
+	if in.WebhookURL != nil {
+		if _, err := domain.NewMerchant(m.ID, m.Name, *in.WebhookURL, m.WebhookSecret, m.CreatedAt); err != nil {
+			return nil, err // validates the URL
+		}
+		m.WebhookURL = *in.WebhookURL
 	}
 	if in.BrandColor != nil {
 		m.BrandColor = *in.BrandColor
@@ -168,4 +175,20 @@ func (s *MerchantService) SaveRouting(ctx context.Context, merchantID string, r 
 
 func (s *MerchantService) Merchant(ctx context.Context, merchantID string) (*domain.Merchant, error) {
 	return s.merchants.FindByID(ctx, merchantID)
+}
+
+// RotateWebhookSecret replaces the secret that signs outbound webhooks and
+// returns the new one, shown only once. Webhooks already queued are signed
+// with it when sent.
+func (s *MerchantService) RotateWebhookSecret(ctx context.Context, merchantID string) (string, error) {
+	m, err := s.merchants.FindByID(ctx, merchantID)
+	if err != nil {
+		return "", err
+	}
+	m.WebhookSecret = id.Secret("whsec")
+	m.UpdatedAt = s.now()
+	if err := s.merchants.UpdateSecret(ctx, m); err != nil {
+		return "", err
+	}
+	return m.WebhookSecret, nil
 }

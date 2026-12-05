@@ -160,6 +160,10 @@ func TestSpec_SchemasMatchGoTypes(t *testing.T) {
 		"IssueAPIKeyRequest":       issueKeyRequest{},
 		"IssueAPIKeyResponse":      issueKeyResponse{},
 		"RegisterMerchantRequest":  registerMerchantRequest{},
+		"CreateOperatorRequest":    createOperatorRequest{},
+		"ConsoleUser":              consoleUserResponse{},
+		"ConsoleInviteRequest":     consoleInviteRequest{},
+		"ConsoleInvite":            consoleInviteResponse{},
 		"RegisteredMerchant":       registerMerchantResponse{},
 		"Webhook":                  webhookResponse{},
 		"WebhookList":              webhookListResponse{},
@@ -187,6 +191,7 @@ func TestSpec_SchemasMatchGoTypes(t *testing.T) {
 		"SavedPaymentMethodList":   savedMethodListResponse{},
 		"ChargeRequest":            chargeRequest{},
 		"AuditEntry":               auditEntryResponse{},
+		"StatsRow":                 statsRow{},
 		"AuditLog":                 auditListResponse{},
 	}
 	for name, v := range types {

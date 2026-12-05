@@ -1,0 +1,22 @@
+{{template "head" .}}
+<h1>Team</h1>
+{{with .Data}}
+{{with .InviteURL}}<div class="card"><b>Invite link</b> — send it to the invitee; it works once, for 7 days:<code class="secret">{{.}}</code></div>{{end}}
+<table><tr><th>Name</th><th>Email</th><th>Role</th><th>2FA</th><th></th></tr>
+{{range .Members}}<tr><td>{{.User.Name}}</td><td>{{.User.Email}}</td>
+<td><form method="post" action="/console/team/{{.User.ID}}/role" class="inline">{{template "csrf" $}}<select name="role">{{$r := .Role}}{{range $.Data.Roles}}<option {{if eq . $r}}selected{{end}}>{{.}}</option>{{end}}</select> <button class="secondary" type="submit">Change</button></form></td>
+<td>{{if .User.TOTPSecret}}on{{else}}off{{end}}</td>
+<td><form method="post" action="/console/team/{{.User.ID}}/remove" class="inline">{{template "csrf" $}}<button class="secondary" type="submit">Remove</button></form></td></tr>{{end}}
+</table>
+{{if .Invites}}<h2>Invites</h2>
+<table><tr><th>Email</th><th>Role</th><th>Expires</th><th>Accepted</th></tr>
+{{range .Invites}}<tr><td>{{.Email}}</td><td>{{.Role}}</td><td>{{when .ExpiresAt}}</td><td>{{whenp .AcceptedAt}}</td></tr>{{end}}</table>{{end}}
+<h2>Invite someone</h2>
+<form method="post" action="/console/team/invite" class="card row">{{template "csrf" $}}
+<label><span>Email</span><input type="email" name="email" required></label>
+<label><span>Role</span><select name="role">{{range .Roles}}<option {{if eq . "viewer"}}selected{{end}}>{{.}}</option>{{end}}</select></label>
+<label><button type="submit">Create invite link</button></label>
+</form>
+<p class="muted">Owners: everything. Developers: gateways, keys, webhooks, routing, settings. Finance: refunds, reconciliation, links, fees, exports. Viewers: read-only, customer details masked.</p>
+{{end}}
+{{template "foot" .}}

@@ -6,12 +6,11 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/taufiksoleh/payment-gateway-hub/internal/domain"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/settlementcsv"
+	"github.com/taufiksoleh/payment-gateway-hub/internal/transport/csvexport"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/transport/dto"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/usecase"
 )
@@ -151,16 +150,10 @@ func (h *handlers) exportSettlementLines(w http.ResponseWriter, r *http.Request)
 		writeError(w, r, err)
 		return
 	}
-	cw := startCSV(w, "settlement-lines.csv", []string{
-		"id", "batch_id", "provider", "type", "reference", "provider_ref", "gross", "fee", "tax", "net", "settled_at", "payment_id", "status",
-	})
+	cw := startCSV(w, "settlement-lines.csv", csvexport.LineHeader)
 	for {
 		for _, l := range page.Lines {
-			_ = cw.Write([]string{
-				l.ID, l.BatchID, string(l.Provider), string(l.Type), cell(l.Reference), cell(l.ProviderRef),
-				amount(l.Gross), amount(l.Fee), amount(l.Tax), amount(l.Net), csvTime(l.SettledAt),
-				l.PaymentID, string(l.Status),
-			})
+			_ = cw.Write(csvexport.LineRow(l))
 		}
 		if page.NextCursor == "" {
 			break
@@ -188,21 +181,10 @@ func (h *handlers) exportPayments(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	cw := startCSV(w, "payments.csv", []string{
-		"id", "order_id", "provider", "provider_ref", "method", "channel", "status", "failure_reason",
-		"amount", "refunded_amount", "currency", "created_at", "paid_at",
-	})
+	cw := startCSV(w, "payments.csv", csvexport.PaymentHeader)
 	for {
 		for _, p := range page.Payments {
-			paidAt := ""
-			if p.PaidAt != nil {
-				paidAt = csvTime(*p.PaidAt)
-			}
-			_ = cw.Write([]string{
-				p.ID, cell(p.OrderID), string(p.Provider), cell(p.ProviderRef), string(p.Method), string(p.Channel),
-				string(p.Status), p.FailureReason, amount(p.Amount), amount(p.RefundedAmount), p.Currency,
-				csvTime(p.CreatedAt), paidAt,
-			})
+			_ = cw.Write(csvexport.PaymentRow(p))
 		}
 		if page.NextCursor == "" {
 			break
@@ -223,20 +205,6 @@ func startCSV(w http.ResponseWriter, filename string, header []string) *csv.Writ
 	_ = cw.Write(header)
 	return cw
 }
-
-// cell guards text that spreadsheets would run as a formula (CSV injection),
-// since order ids and references come from merchants and providers.
-func cell(s string) string {
-	if s != "" && strings.ContainsRune("=+-@\t\r", rune(s[0])) {
-		return "'" + s
-	}
-	return s
-}
-
-func amount(v int64) string { return strconv.FormatInt(v, 10) }
-
-// csvTime writes times in UTC, so exports don't depend on the server's zone.
-func csvTime(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 
 type totalsResponse struct {
 	Count int64 `json:"count"`

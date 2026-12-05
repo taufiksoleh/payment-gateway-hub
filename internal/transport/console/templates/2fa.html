@@ -1,0 +1,9 @@
+{{template "head" .}}
+<h1>Two-factor sign-in</h1>
+<form method="post" action="/console/2fa" class="card stack">
+{{template "csrf" .}}
+<label><span>6-digit code from your authenticator app</span><input type="text" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autofocus autocomplete="one-time-code"></label>
+<button type="submit">Verify</button>
+</form>
+<form method="post" action="/console/logout">{{template "csrf" .}}<button class="secondary" type="submit">Cancel</button></form>
+{{template "foot" .}}

@@ -1,0 +1,9 @@
+{{template "head" .}}
+<h1>Sign in</h1>
+<form method="post" action="/console/login" class="card stack">
+<label><span>Email</span><input type="email" name="email" value="{{.Data}}" required autofocus autocomplete="username"></label>
+<label><span>Password</span><input type="password" name="password" required autocomplete="current-password"></label>
+<button type="submit">Sign in</button>
+</form>
+<p class="muted">Payment Gateway Hub console. No account? Ask an owner of your team for an invite.</p>
+{{template "foot" .}}

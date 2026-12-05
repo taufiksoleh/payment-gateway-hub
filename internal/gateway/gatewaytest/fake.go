@@ -21,6 +21,7 @@ type Fake struct {
 	// Action, if set, replaces the default virtual account instructions.
 	Action    *domain.PaymentAction
 	StatusRes *gateway.StatusResult
+	StatusErr error
 	RefundErr error
 	ChargeErr error
 	// RefundLostErr, if set, makes Refund carry out the refund but return
@@ -89,6 +90,9 @@ func (f *Fake) Charge(_ context.Context, _ domain.GatewayCredential, req gateway
 }
 
 func (f *Fake) GetStatus(_ context.Context, _ domain.GatewayCredential, ref gateway.PaymentRef) (*gateway.StatusResult, error) {
+	if f.StatusErr != nil {
+		return nil, f.StatusErr
+	}
 	if f.StatusRes != nil {
 		return f.StatusRes, nil
 	}

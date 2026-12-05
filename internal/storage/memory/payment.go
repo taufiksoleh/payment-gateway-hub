@@ -127,6 +127,33 @@ func (r *PaymentRepo) FindByStatusToken(_ context.Context, token string) (*domai
 	return nil, domain.ErrNotFound
 }
 
+func (r *PaymentRepo) Stats(_ context.Context, merchantID string, from, to time.Time) ([]usecase.PaymentStats, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	groups := map[[2]string]*usecase.PaymentStats{}
+	for _, p := range r.byID {
+		if p.MerchantID != merchantID || p.CreatedAt.Before(from) || !p.CreatedAt.Before(to) {
+			continue
+		}
+		k := [2]string{string(p.Provider), string(p.Status)}
+		g := groups[k]
+		if g == nil {
+			g = &usecase.PaymentStats{Provider: p.Provider, Status: p.Status}
+			groups[k] = g
+		}
+		g.Count++
+		g.Amount += p.Amount
+	}
+	out := make([]usecase.PaymentStats, 0, len(groups))
+	for _, g := range groups {
+		out = append(out, *g)
+	}
+	slices.SortFunc(out, func(a, b usecase.PaymentStats) int {
+		return strings.Compare(string(a.Provider)+"/"+string(a.Status), string(b.Provider)+"/"+string(b.Status))
+	})
+	return out, nil
+}
+
 func (r *PaymentRepo) FindByCustomer(_ context.Context, merchantID, email, phone string) ([]domain.Payment, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()

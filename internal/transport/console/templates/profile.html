@@ -1,0 +1,30 @@
+{{template "head" .}}
+<h1>Profile</h1>
+<div class="card"><dl class="kv"><dt>Name</dt><dd>{{.Actor.User.Name}}</dd><dt>Email</dt><dd>{{.Actor.User.Email}}</dd>{{if .Actor.User.Operator}}<dt>Role</dt><dd>Hub operator</dd>{{end}}</dl></div>
+{{with .Data}}
+<h2>Two-factor sign-in</h2>
+{{if .TwoFactor}}
+<form method="post" action="/console/profile/2fa/disable" class="card row">{{template "csrf" $}}
+<p style="margin:0 0 8px;width:100%">On. Sign-in asks for a code from your authenticator app.</p>
+{{if not $.Actor.User.Operator}}<label><span>Current code, to turn it off</span><input type="text" name="code" inputmode="numeric" maxlength="6" required></label>
+<label><button class="secondary" type="submit">Turn off</button></label>{{end}}
+</form>
+{{else}}
+<form method="post" action="/console/profile/2fa" class="card">{{template "csrf" $}}
+<p style="margin-top:0">Scan this with an authenticator app (Google Authenticator, 1Password, Authy…), then enter the code it shows.</p>
+<img class="qr" src="{{.QR}}" alt="QR code for your authenticator app" width="200" height="200">
+<p class="muted">Or enter this key: <code>{{.Secret}}</code></p>
+<input type="hidden" name="secret" value="{{.Secret}}">
+<div class="row"><label><span>Code</span><input type="text" name="code" inputmode="numeric" maxlength="6" required autocomplete="one-time-code"></label>
+<label><button type="submit">Turn on</button></label></div>
+</form>
+{{end}}
+{{end}}
+<h2>Password</h2>
+<form method="post" action="/console/profile/password" class="card stack">{{template "csrf" .}}
+<label><span>Current password</span><input type="password" name="current_password" required autocomplete="current-password"></label>
+<label><span>New password (at least 12 characters)</span><input type="password" name="new_password" required minlength="12" autocomplete="new-password"></label>
+<label><span>New password again</span><input type="password" name="confirm_password" required minlength="12" autocomplete="new-password"></label>
+<button type="submit">Change password</button>
+</form>
+{{template "foot" .}}

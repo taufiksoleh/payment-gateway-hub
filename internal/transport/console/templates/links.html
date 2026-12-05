@@ -1,0 +1,25 @@
+{{template "head" .}}
+<h1>Payment links</h1>
+{{with .Data}}
+{{if .Links}}<table><tr><th>Description</th><th class="num">Amount</th><th>Status</th><th class="num">Payments</th><th>Link</th><th>Created</th><th></th></tr>
+{{range .Links}}<tr><td>{{.Description}}</td><td class="num">{{if .Amount}}{{idr .Amount}}{{else}}customer enters{{end}}</td><td class="status {{.Status}}">{{.Status}}</td><td class="num">{{.Payments}}</td><td><code>{{.URL}}</code></td><td>{{when .CreatedAt}}</td>
+<td>{{if eq .Status "active"}}<form method="post" action="/console/links/{{.ID}}/deactivate" class="inline">{{template "csrf" $}}<button class="secondary" type="submit">Deactivate</button></form>{{end}}</td></tr>{{end}}</table>
+{{else}}<p class="muted">No payment links yet.</p>{{end}}
+<div class="pager">{{with .Next}}<a href="{{.}}">Next page →</a>{{end}}</div>
+<h2>New payment link</h2>
+<form method="post" action="/console/links" class="card">{{template "csrf" $}}
+<div class="row">
+<label><span>Description</span><input type="text" name="description" required maxlength="200"></label>
+<label><span>Amount (empty: the customer enters it)</span><input type="number" name="amount" min="1"></label>
+<label><span>Provider (empty: routing decides)</span><input type="text" name="provider" size="10"></label>
+<label><span>Expires on</span><input type="date" name="expires_on"></label>
+</div>
+<label><span>Channels, one method/channel per line</span><textarea name="channels" rows="4" spellcheck="false">qris/qris
+virtual_account/bca
+ewallet/ovo</textarea></label>
+<label class="check"><input type="checkbox" name="single_use" checked> Single use: close after one payment</label>
+<label class="check"><input type="checkbox" name="suggest_cheapest"> Mark the channel that costs me least</label>
+<button type="submit">Create link</button>
+</form>
+{{end}}
+{{template "foot" .}}

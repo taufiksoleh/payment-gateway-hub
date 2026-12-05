@@ -110,19 +110,21 @@ func (h *handlers) deleteGateway(w http.ResponseWriter, r *http.Request) {
 }
 
 type settingsResponse struct {
+	WebhookURL            string `json:"webhook_url"`
 	RequireIdempotencyKey bool   `json:"require_idempotency_key"`
 	BrandColor            string `json:"brand_color"`
 	LogoURL               string `json:"logo_url"`
 }
 
 type updateSettingsRequest struct {
+	WebhookURL            *string `json:"webhook_url"`
 	RequireIdempotencyKey *bool   `json:"require_idempotency_key"`
 	BrandColor            *string `json:"brand_color"`
 	LogoURL               *string `json:"logo_url"`
 }
 
 func toSettingsResponse(m *domain.Merchant) settingsResponse {
-	return settingsResponse{RequireIdempotencyKey: m.RequireIdempotencyKey, BrandColor: m.BrandColor, LogoURL: m.LogoURL}
+	return settingsResponse{WebhookURL: m.WebhookURL, RequireIdempotencyKey: m.RequireIdempotencyKey, BrandColor: m.BrandColor, LogoURL: m.LogoURL}
 }
 
 // GET /v1/settings
@@ -138,10 +140,65 @@ func (h *handlers) updateSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m, err := h.merchants.UpdateSettings(r.Context(), merchantFrom(r.Context()).ID,
-		usecase.MerchantSettings{RequireIdempotencyKey: req.RequireIdempotencyKey, BrandColor: req.BrandColor, LogoURL: req.LogoURL})
+		usecase.MerchantSettings{WebhookURL: req.WebhookURL, RequireIdempotencyKey: req.RequireIdempotencyKey, BrandColor: req.BrandColor, LogoURL: req.LogoURL})
 	if err != nil {
 		writeError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, toSettingsResponse(m))
+}
+
+// POST /v1/settings/webhook-secret/rotate
+func (h *handlers) rotateWebhookSecret(w http.ResponseWriter, r *http.Request) {
+	secret, err := h.merchants.RotateWebhookSecret(r.Context(), merchantFrom(r.Context()).ID)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"webhook_secret": secret})
+}
+
+type connectionResponse struct {
+	OK      bool   `json:"ok"`
+	Message string `json:"message"`
+}
+
+// POST /v1/gateways/{provider}/test
+func (h *handlers) testGateway(w http.ResponseWriter, r *http.Request) {
+	res, err := h.payments.TestConnection(r.Context(), merchantFrom(r.Context()).ID, domain.Provider(r.PathValue("provider")))
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, connectionResponse{OK: res.OK, Message: res.Message})
+}
+
+type statsRow struct {
+	Provider domain.Provider `json:"provider"`
+	Status   domain.Status   `json:"status"`
+	Count    int64           `json:"count"`
+	Amount   int64           `json:"amount"`
+}
+
+// GET /v1/stats?from=&to=
+func (h *handlers) stats(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	from, err := queryDate(q.Get("from"), "from")
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	to, err := queryDate(q.Get("to"), "to")
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	rows, err := h.payments.Stats(r.Context(), merchantFrom(r.Context()).ID, from, to)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"from": from, "to": to, "rows": mapSlice(rows, func(s usecase.PaymentStats) statsRow {
+		return statsRow{s.Provider, s.Status, s.Count, s.Amount}
+	})})
 }

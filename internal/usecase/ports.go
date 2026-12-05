@@ -23,6 +23,9 @@ type PaymentRepository interface {
 	FindByStatusToken(ctx context.Context, token string) (*domain.Payment, error)
 	// List returns matches ordered by (created_at, id) descending.
 	List(ctx context.Context, merchantID string, f PaymentFilter) ([]domain.Payment, error)
+	// Stats counts the merchant's payments created in [from, to) by provider
+	// and status.
+	Stats(ctx context.Context, merchantID string, from, to time.Time) ([]PaymentStats, error)
 	// FindByCustomer returns the merchant's payments whose customer has this
 	// email or phone (normalized; an empty value matches nothing).
 	FindByCustomer(ctx context.Context, merchantID, email, phone string) ([]domain.Payment, error)
@@ -68,7 +71,38 @@ type PaymentFilter struct {
 type MerchantRepository interface {
 	Create(ctx context.Context, m *domain.Merchant) error
 	Update(ctx context.Context, m *domain.Merchant) error
+	// UpdateSecret stores a new webhook secret.
+	UpdateSecret(ctx context.Context, m *domain.Merchant) error
 	FindByID(ctx context.Context, id string) (*domain.Merchant, error)
+	// List returns merchants ordered by (created_at, id) descending.
+	List(ctx context.Context, limit int, cursor string) ([]domain.Merchant, error)
+}
+
+// ConsoleRepository stores console users, their memberships, sessions and
+// invites.
+type ConsoleRepository interface {
+	CreateUser(ctx context.Context, u *domain.ConsoleUser) error // ErrConflict for a taken email
+	UpdateUser(ctx context.Context, u *domain.ConsoleUser) error
+	FindUser(ctx context.Context, id string) (*domain.ConsoleUser, error)
+	FindUserByEmail(ctx context.Context, email string) (*domain.ConsoleUser, error)
+	ListOperators(ctx context.Context) ([]domain.ConsoleUser, error)
+
+	SaveMembership(ctx context.Context, m domain.Membership) error // inserts or changes the role
+	DeleteMembership(ctx context.Context, userID, merchantID string) error
+	Memberships(ctx context.Context, userID string) ([]domain.Membership, error)
+	Members(ctx context.Context, merchantID string) ([]domain.Membership, error)
+
+	CreateSession(ctx context.Context, s *domain.Session) error
+	FindSession(ctx context.Context, tokenHash string) (*domain.Session, error)
+	UpdateSession(ctx context.Context, s *domain.Session) error
+	DeleteSession(ctx context.Context, tokenHash string) error
+	DeleteUserSessions(ctx context.Context, userID string) error
+	PurgeSessions(ctx context.Context, before time.Time) (int64, error)
+
+	CreateInvite(ctx context.Context, i *domain.Invite) error
+	FindInvite(ctx context.Context, tokenHash string) (*domain.Invite, error)
+	AcceptInvite(ctx context.Context, tokenHash string, at time.Time) error // ErrInvalidTransition if used
+	Invites(ctx context.Context, merchantID string) ([]domain.Invite, error)
 }
 
 // APIKeyRepository must serialize Rotate and Revoke per merchant.
@@ -111,6 +145,14 @@ type SettlementRepository interface {
 	ListFeeMismatches(ctx context.Context, merchantID string, f ReconciliationFilter, limit int) ([]FeeMismatch, error)
 	// FeeReport totals payments paid in the period by provider and method.
 	FeeReport(ctx context.Context, merchantID string, f ReconciliationFilter) ([]FeeReportRow, error)
+}
+
+// PaymentStats counts one provider's payments in one status.
+type PaymentStats struct {
+	Provider domain.Provider
+	Status   domain.Status
+	Count    int64
+	Amount   int64
 }
 
 // FeeMismatch is a settlement line charged differently than the merchant's

@@ -26,6 +26,8 @@ type PaymentUsecase interface {
 	HandleWebhook(ctx context.Context, provider domain.Provider, merchantID string, req gateway.WebhookRequest) error
 	ProviderHealth() []circuit.Status[usecase.ProviderKey]
 	ByStatusToken(ctx context.Context, token string) (*domain.Payment, error)
+	Stats(ctx context.Context, merchantID string, from, to time.Time) ([]usecase.PaymentStats, error)
+	TestConnection(ctx context.Context, merchantID string, provider domain.Provider) (usecase.ConnectionResult, error)
 	SavedMethods(ctx context.Context, merchantID, customerRef string, limit int, cursor string) (*usecase.SavedMethodPage, error)
 	SavedMethod(ctx context.Context, merchantID, methodID string) (*usecase.SavedMethodView, error)
 	RevokeSavedMethod(ctx context.Context, merchantID, methodID string) error
@@ -47,6 +49,7 @@ type MerchantUsecase interface {
 	Routing(ctx context.Context, merchantID string) (domain.Routing, error)
 	SaveRouting(ctx context.Context, merchantID string, r domain.Routing) (domain.Routing, error)
 	Merchant(ctx context.Context, merchantID string) (*domain.Merchant, error)
+	RotateWebhookSecret(ctx context.Context, merchantID string) (string, error)
 }
 
 type FeeUsecase interface {
@@ -79,6 +82,12 @@ type ReconciliationUsecase interface {
 	Report(ctx context.Context, merchantID string, in usecase.ReportInput) (*usecase.ReconciliationReport, error)
 }
 
+// ConsoleUsecase bootstraps web console users through the admin API.
+type ConsoleUsecase interface {
+	CreateUser(ctx context.Context, email, name, pw string, operator bool) (*domain.ConsoleUser, error)
+	InviteTo(ctx context.Context, merchantID, invitedBy, email string, role domain.Role) (string, error)
+}
+
 type WebhookUsecase interface {
 	List(ctx context.Context, merchantID string, in usecase.ListWebhooksInput) (*usecase.WebhookPage, error)
 	Get(ctx context.Context, merchantID, id string) (*outbox.Delivery, error)
@@ -94,6 +103,9 @@ type Deps struct {
 	Links          LinkUsecase
 	Fees           FeeUsecase
 	Compliance     ComplianceUsecase
+	ConsoleUsers   ConsoleUsecase // optional: the admin console-user endpoints
+	Console        http.Handler   // optional: the web console, served at /console/
+	PublicURL      string         // the hub's base URL, for console invite links
 	Providers      []domain.Provider
 	AdminToken     string
 	Idempotency    idempotency.Store
@@ -106,7 +118,10 @@ type Deps struct {
 }
 
 func NewRouter(d Deps) http.Handler {
-	h := &handlers{payments: d.Payments, merchants: d.Merchants, webhooks: d.Webhooks, reconciliation: d.Reconciliation, links: d.Links, fees: d.Fees, compliance: d.Compliance, providers: d.Providers}
+	h := &handlers{
+		payments: d.Payments, merchants: d.Merchants, webhooks: d.Webhooks, reconciliation: d.Reconciliation, links: d.Links,
+		fees: d.Fees, compliance: d.Compliance, consoleUsers: d.ConsoleUsers, publicURL: d.PublicURL, providers: d.Providers,
+	}
 	ip := clientIP(d.RateLimits.TrustProxy)
 	perIP := rateLimit(d.RateLimits.PerIP, "ip", ip)
 	perMerchant := rateLimit(d.RateLimits.PerMerchant, "merchant", merchantKey)
@@ -133,6 +148,13 @@ func NewRouter(d Deps) http.Handler {
 
 	mux.Handle("POST /v1/merchants", admin(h.registerMerchant))
 	mux.Handle("POST /v1/merchants/{id}/api-keys", admin(h.issueAPIKey))
+	if d.ConsoleUsers != nil {
+		mux.Handle("POST /v1/operators", admin(h.createOperator))
+		mux.Handle("POST /v1/merchants/{id}/console-invites", admin(h.createConsoleInvite))
+	}
+	if d.Console != nil {
+		mux.Handle("/console/", public(d.Console.ServeHTTP))
+	}
 
 	mux.Handle("GET /v1/api-keys", merchant(h.listAPIKeys))
 	mux.Handle("POST /v1/api-keys/rotate", merchant(h.rotateAPIKey))
@@ -140,6 +162,7 @@ func NewRouter(d Deps) http.Handler {
 
 	mux.Handle("GET /v1/settings", merchant(h.getSettings))
 	mux.Handle("PATCH /v1/settings", merchant(h.updateSettings))
+	mux.Handle("POST /v1/settings/webhook-secret/rotate", merchant(h.rotateWebhookSecret))
 
 	mux.Handle("GET /v1/routing", merchant(h.getRouting))
 	mux.Handle("PUT /v1/routing", merchant(h.saveRouting))
@@ -152,11 +175,14 @@ func NewRouter(d Deps) http.Handler {
 	mux.Handle("GET /v1/gateways", merchant(h.listGateways))
 	mux.Handle("PUT /v1/gateways/{provider}", merchant(h.saveGateway))
 	mux.Handle("DELETE /v1/gateways/{provider}", merchant(h.deleteGateway))
+	mux.Handle("POST /v1/gateways/{provider}/test", merchant(h.testGateway))
 
 	mux.Handle("POST /v1/payments", merchantIdem(h.createPayment))
 	mux.Handle("GET /v1/payments", merchant(h.listPayments))
 	mux.Handle("GET /v1/payments/export", merchant(h.exportPayments))
 	mux.Handle("GET /v1/payments/{id}", merchant(h.getPayment))
+	mux.Handle("GET /v1/payments/{id}/events", merchant(h.paymentEvents))
+	mux.Handle("GET /v1/stats", merchant(h.stats))
 	mux.Handle("POST /v1/payments/{id}/sync", merchant(h.syncPayment))
 	mux.Handle("POST /v1/payments/{id}/refunds", merchantIdem(h.refundPayment))
 
@@ -208,6 +234,8 @@ type handlers struct {
 	links          LinkUsecase
 	fees           FeeUsecase
 	compliance     ComplianceUsecase
+	consoleUsers   ConsoleUsecase
+	publicURL      string
 	providers      []domain.Provider
 }
 

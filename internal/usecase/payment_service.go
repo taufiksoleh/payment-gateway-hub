@@ -384,6 +384,49 @@ func (s *PaymentService) ProviderHealth() []circuit.Status[ProviderKey] {
 	return s.health.Snapshot(s.now())
 }
 
+// Stats counts the merchant's payments created in [from, to) by provider and
+// status.
+func (s *PaymentService) Stats(ctx context.Context, merchantID string, from, to time.Time) ([]PaymentStats, error) {
+	switch {
+	case from.IsZero() || to.IsZero():
+		return nil, domain.Invalid("from", "from and to are required")
+	case !to.After(from):
+		return nil, domain.Invalid("to", "must be after from")
+	case to.Sub(from) > maxReportSpan:
+		return nil, domain.Invalid("to", "the period can be at most 366 days")
+	}
+	return s.payments.Stats(ctx, merchantID, from, to)
+}
+
+// TestConnection makes a harmless authenticated call to the provider with
+// the merchant's credentials: a status check for a payment that doesn't
+// exist. It reports whether the provider accepted the credentials.
+func (s *PaymentService) TestConnection(ctx context.Context, merchantID string, provider domain.Provider) (ConnectionResult, error) {
+	gw, cred, err := s.gatewayFor(ctx, merchantID, provider)
+	if err != nil {
+		return ConnectionResult{}, err
+	}
+	_, err = gw.GetStatus(ctx, *cred, gateway.PaymentRef{PaymentID: "hub-connection-test", ProviderRef: "hub-connection-test"})
+	var pe *gateway.ProviderError
+	switch {
+	case err == nil:
+		return ConnectionResult{OK: true, Message: "connected"}, nil
+	case errors.As(err, &pe) && (pe.StatusCode == 401 || pe.StatusCode == 403):
+		return ConnectionResult{Message: "the provider rejected the credentials: " + pe.Message}, nil
+	case errors.As(err, &pe) && pe.StatusCode > 0 && pe.StatusCode < 500:
+		// The provider answered for an unknown payment: the keys work.
+		return ConnectionResult{OK: true, Message: "connected"}, nil
+	default:
+		return ConnectionResult{Message: "could not reach the provider: " + err.Error()}, nil
+	}
+}
+
+// ConnectionResult is the outcome of TestConnection.
+type ConnectionResult struct {
+	OK      bool
+	Message string
+}
+
 // StatusURL is the customer's status page for p, or "" without a public URL
 // or status token.
 func (s *PaymentService) StatusURL(p *domain.Payment) string {

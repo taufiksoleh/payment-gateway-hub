@@ -1,0 +1,17 @@
+{{template "head" .}}
+{{with .Data}}{{$d := .Webhook}}
+<h1>Webhook {{$d.ID}}</h1>
+<div class="card"><dl class="kv">
+<dt>Type</dt><dd>{{$d.Type}}</dd>
+<dt>Payment</dt><dd><a href="/console/payments/{{$d.PaymentID}}">{{$d.PaymentID}}</a></dd>
+<dt>Status</dt><dd class="status {{$d.Status}}">{{$d.Status}}</dd>
+<dt>Attempts</dt><dd>{{$d.Attempts}}</dd>
+<dt>Next attempt</dt><dd>{{when $d.NextAttemptAt}}</dd>
+<dt>Last error</dt><dd>{{$d.LastError}}</dd>
+<dt>Delivered</dt><dd>{{whenp $d.DeliveredAt}}</dd>
+<dt>Created</dt><dd>{{when $d.CreatedAt}}</dd>
+</dl></div>
+{{if $.Can "develop"}}<form method="post" action="/console/webhooks/{{$d.ID}}/replay">{{template "csrf" $}}<button type="submit">Send again</button></form>{{end}}
+<h2>Body</h2><pre>{{.Payload}}</pre>
+{{end}}
+{{template "foot" .}}

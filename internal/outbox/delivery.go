@@ -39,9 +39,10 @@ func (d Delivery) Status() Status {
 
 // ListFilter narrows a merchant's webhook list (newest first).
 type ListFilter struct {
-	Status Status // empty: any
-	Limit  int
-	Cursor string // id of the last item on the previous page
+	Status    Status // empty: any
+	PaymentID string // empty: any
+	Limit     int
+	Cursor    string // id of the last item on the previous page
 }
 
 // Backlog summarizes undelivered messages, for monitoring.

@@ -51,3 +51,7 @@ func TestCustomerDataContract(t *testing.T) {
 func TestAuditContract(t *testing.T) {
 	storagetest.RunAuditContract(t, memory.NewAuditRepo(), "mch_a", "au_")
 }
+
+func TestConsoleContract(t *testing.T) {
+	storagetest.RunConsoleContract(t, memory.NewConsoleRepo(), "mch_a", "c_")
+}

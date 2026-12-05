@@ -1,0 +1,20 @@
+{{template "head" .}}
+{{with .Data}}{{$m := .Merchant}}
+<h1>{{$m.Name}}</h1>
+{{with .NewKey}}<div class="card"><b>New API key</b> — hand it over now; it won't be shown again:<code class="secret">{{.}}</code></div>{{end}}
+{{with .InviteURL}}<div class="card"><b>Owner invite link</b> — send it to the owner; it works once, for 7 days:<code class="secret">{{.}}</code></div>{{end}}
+<div class="card"><dl class="kv"><dt>Id</dt><dd>{{$m.ID}}</dd><dt>Webhook URL</dt><dd>{{$m.WebhookURL}}</dd><dt>Created</dt><dd>{{when $m.CreatedAt}}</dd></dl></div>
+<h2>Team</h2>
+{{if .Members}}<table><tr><th>Name</th><th>Email</th><th>Role</th></tr>{{range .Members}}<tr><td>{{.User.Name}}</td><td>{{.User.Email}}</td><td>{{.Role}}</td></tr>{{end}}</table>{{else}}<p class="muted">No members yet.</p>{{end}}
+<form method="post" action="/console/ops/merchants/{{$m.ID}}/owner" class="card row">{{template "csrf" $}}
+<label><span>Owner's email</span><input type="email" name="email" required></label>
+<label><button type="submit">Create owner invite</button></label>
+</form>
+<h2>API keys</h2>
+<table><tr><th>Key</th><th>Created</th><th>Last used</th><th>Revoked</th></tr>{{range .Keys}}<tr><td>…{{.Hint}}</td><td>{{when .CreatedAt}}</td><td>{{whenp .LastUsedAt}}</td><td>{{whenp .RevokedAt}}</td></tr>{{end}}</table>
+<form method="post" action="/console/ops/merchants/{{$m.ID}}/keys" class="card row">{{template "csrf" $}}
+<label class="check"><input type="checkbox" name="revoke_existing"> Revoke existing keys (lost or leaked key)</label>
+<label><button type="submit">Issue API key</button></label>
+</form>
+{{end}}
+{{template "foot" .}}

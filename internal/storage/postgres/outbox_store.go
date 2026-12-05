@@ -121,6 +121,9 @@ func (s *OutboxStore) List(ctx context.Context, merchantID string, f outbox.List
 		}
 		q.where(cond)
 	}
+	if f.PaymentID != "" {
+		q.where("payment_id = " + q.arg(f.PaymentID))
+	}
 	q.newestFirst("webhook_outbox", "$1", f.Cursor, f.Limit)
 
 	rows, err := s.db.QueryContext(ctx, q.String(), q.args...)

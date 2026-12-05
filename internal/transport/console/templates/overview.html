@@ -1,0 +1,16 @@
+{{template "head" .}}
+<h1>Overview</h1>
+{{with .Data}}
+<h2>Last 30 days</h2>
+{{if .Totals}}<div class="grid">{{range .Totals}}<div class="stat"><span class="status {{.Status}}">{{.Status}}</span><b>{{.Count}}</b><span class="muted">{{idr .Amount}}</span></div>{{end}}</div>
+{{else}}<p class="muted">No payments in the last 30 days.</p>{{end}}
+{{if .Health}}<h2>Provider health</h2>
+<table><tr><th>Provider</th><th>Method</th><th>Channel</th><th>State</th><th class="num">Failures</th><th>Last failure</th></tr>
+{{range .Health}}<tr><td>{{.Key.Provider}}</td><td>{{.Key.Method}}</td><td>{{.Key.Channel}}</td><td class="status {{.State}}">{{.State}}</td><td class="num">{{.ConsecutiveFailures}}</td><td>{{when .LastFailure}}</td></tr>{{end}}</table>{{end}}
+{{if .Dead}}<h2>Dead webhooks</h2>
+<div class="error">{{len .Dead}} or more webhooks could not be delivered. <a href="/console/webhooks?status=dead">Review them</a>.</div>{{end}}
+<h2>Recent payments</h2>
+{{template "paymentTable" .Payments}}
+<p><a href="/console/payments">All payments</a></p>
+{{end}}
+{{template "foot" .}}

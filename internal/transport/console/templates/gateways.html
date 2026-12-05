@@ -1,0 +1,25 @@
+{{template "head" .}}
+<h1>Gateways</h1>
+<p class="muted">Payments go through your own accounts at each provider. Secret values are encrypted and never shown again.</p>
+{{with .Data}}
+{{with .Test}}{{if .OK}}<div class="flash">{{$.Data.Tested}}: {{.Message}}</div>{{else}}<div class="error">{{$.Data.Tested}}: {{.Message}}</div>{{end}}{{end}}
+<table><tr><th>Provider</th><th>Environment</th><th>Secrets</th><th>Webhook URL to set at the provider</th><th>Updated</th><th></th></tr>
+{{range .Gateways}}<tr><td>{{.Provider}}</td>
+<td>{{if .Configured}}{{.Environment}}{{else}}<span class="muted">not set up</span>{{end}}</td>
+<td>{{range .Keys}}{{.}} {{end}}</td>
+<td><code>{{.WebhookURL}}</code></td>
+<td>{{if .Configured}}{{when .UpdatedAt}}{{end}}</td>
+<td>{{if .Configured}}<form method="post" action="/console/gateways/{{.Provider}}/test" class="inline">{{template "csrf" $}}<button class="secondary" type="submit">Test</button></form>
+<form method="post" action="/console/gateways/{{.Provider}}/delete" class="inline">{{template "csrf" $}}<button class="secondary" type="submit">Remove</button></form>{{end}}</td></tr>{{end}}
+</table>
+<h2>Add or replace credentials</h2>
+<form method="post" action="/console/gateways" class="card">{{template "csrf" $}}
+<div class="row">
+<label><span>Provider</span><select name="provider">{{range .Gateways}}<option>{{.Provider}}</option>{{end}}</select></label>
+<label><span>Environment</span><select name="environment"><option>sandbox</option><option>production</option></select></label>
+</div>
+<label><span>Secrets, one name=value per line (see docs/providers for each provider's names)</span><textarea name="secrets" rows="4" autocomplete="off" spellcheck="false" placeholder="server_key=SB-Mid-server-..."></textarea></label>
+<button type="submit">Save</button>
+</form>
+{{end}}
+{{template "foot" .}}

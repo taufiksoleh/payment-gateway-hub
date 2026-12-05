@@ -35,11 +35,15 @@ type Config struct {
 	ShutdownTimeout    time.Duration // SHUTDOWN_TIMEOUT, 15s
 
 	// Requests per minute; 0 disables the limit.
-	RateLimitMerchantPerMin int    // RATE_LIMIT_MERCHANT_PER_MIN, 600
-	RateLimitIPPerMin       int    // RATE_LIMIT_IP_PER_MIN, 1200
-	RateLimitAdminPerMin    int    // RATE_LIMIT_ADMIN_PER_MIN, 10
-	TrustProxy              bool   // TRUST_PROXY, false
-	RedisURL                string // REDIS_URL; when set, rate limits are shared by all instances
+	RateLimitMerchantPerMin int // RATE_LIMIT_MERCHANT_PER_MIN, 600
+	RateLimitIPPerMin       int // RATE_LIMIT_IP_PER_MIN, 1200
+	RateLimitAdminPerMin    int // RATE_LIMIT_ADMIN_PER_MIN, 10
+	// RateLimitConsoleSignInPerMin limits web console sign-in and two-factor
+	// attempts per client IP.
+	RateLimitConsoleSignInPerMin int    // RATE_LIMIT_CONSOLE_SIGNIN_PER_MIN, 10
+	TrustProxy                   bool   // TRUST_PROXY, false
+	ConsoleEnabled               bool   // CONSOLE_ENABLED, true: serve the web console at /console/
+	RedisURL                     string // REDIS_URL; when set, rate limits are shared by all instances
 
 	// CustomerDataRetentionDays erases customer details of finished payments
 	// this many days old; 0 keeps them.
@@ -104,8 +108,12 @@ func Load() (Config, error) {
 	cfg.RateLimitMerchantPerMin = getInt("RATE_LIMIT_MERCHANT_PER_MIN", 600, &errs)
 	cfg.RateLimitIPPerMin = getInt("RATE_LIMIT_IP_PER_MIN", 1200, &errs)
 	cfg.RateLimitAdminPerMin = getInt("RATE_LIMIT_ADMIN_PER_MIN", 10, &errs)
+	cfg.RateLimitConsoleSignInPerMin = getInt("RATE_LIMIT_CONSOLE_SIGNIN_PER_MIN", 10, &errs)
 	if cfg.TrustProxy, err = strconv.ParseBool(getEnv("TRUST_PROXY", "false")); err != nil {
 		errs = append(errs, fmt.Errorf("TRUST_PROXY: %w", err))
+	}
+	if cfg.ConsoleEnabled, err = strconv.ParseBool(getEnv("CONSOLE_ENABLED", "true")); err != nil {
+		errs = append(errs, fmt.Errorf("CONSOLE_ENABLED: %w", err))
 	}
 
 	if u, err := url.Parse(cfg.PublicURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.Path != "" && u.Path != "/" {

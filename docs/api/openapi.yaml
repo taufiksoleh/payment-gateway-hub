@@ -200,6 +200,67 @@ paths:
         "422": { $ref: "#/components/responses/InvalidInput" }
         "429": { $ref: "#/components/responses/RateLimited" }
 
+  /v1/operators:
+    post:
+      tags: [Admin]
+      operationId: createOperator
+      summary: Create a web console operator
+      description: |
+        Operators run the hub from the web console at `/console/`: they see
+        every merchant, create merchants and invite their owners. Create the
+        first operator here; operators must turn on two-factor sign-in before
+        they can use the console. An email that already has a console
+        account is rejected with `invalid_input`.
+      security:
+        - adminToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateOperatorRequest" }
+      responses:
+        "201":
+          description: Operator created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConsoleUser" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /v1/merchants/{id}/console-invites:
+    post:
+      tags: [Admin]
+      operationId: createConsoleInvite
+      summary: Invite someone to a merchant's console team
+      description: |
+        Returns a link, valid once for 7 days, that adds the invitee to the
+        merchant's team in the web console. The hub sends no email: share
+        the link yourself.
+      security:
+        - adminToken: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Merchant id.
+          schema: { type: string, example: mch_3f9a1c2b7d4e }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ConsoleInviteRequest" }
+      responses:
+        "201":
+          description: Invite created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConsoleInvite" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
   /v1/api-keys:
     get:
       tags: [Account]
@@ -453,6 +514,48 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "429": { $ref: "#/components/responses/RateLimited" }
 
+  /v1/settings/webhook-secret/rotate:
+    post:
+      tags: [Account]
+      operationId: rotateWebhookSecret
+      summary: Replace your webhook secret
+      description: Webhooks are signed with the new secret from now on, including ones already queued. Shown only in this response.
+      responses:
+        "200":
+          description: The new secret.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [webhook_secret]
+                properties:
+                  webhook_secret: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /v1/gateways/{provider}/test:
+    post:
+      tags: [Gateways]
+      operationId: testGateway
+      summary: Check your credentials with the vendor
+      description: Makes a harmless authenticated call (a status check for a payment that doesn't exist) and reports whether the vendor accepted the credentials.
+      parameters:
+        - $ref: "#/components/parameters/ProviderPath"
+      responses:
+        "200":
+          description: The result.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, message]
+                properties:
+                  ok: { type: boolean }
+                  message: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
   /v1/gateways:
     get:
       tags: [Gateways]
@@ -704,6 +807,57 @@ paths:
               schema: { $ref: "#/components/schemas/Payment" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /v1/payments/{id}/events:
+    get:
+      tags: [Payments]
+      operationId: getPaymentEvents
+      summary: A payment's status changes
+      description: Its timeline, as the webhooks its status changes produced, newest first, with delivery state.
+      parameters:
+        - $ref: "#/components/parameters/PaymentID"
+      responses:
+        "200":
+          description: The events.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [events]
+                properties:
+                  events:
+                    type: array
+                    items: { $ref: "#/components/schemas/Webhook" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /v1/stats:
+    get:
+      tags: [Payments]
+      operationId: getStats
+      summary: Payment counts by vendor and status
+      description: Payments created in `[from, to)`, grouped by vendor and status, for dashboards and success rates.
+      parameters:
+        - { name: from, in: query, required: true, schema: { type: string, example: "2026-12-01" }, description: Inclusive. A date (midnight WIB) or an RFC 3339 time. }
+        - { name: to, in: query, required: true, schema: { type: string, example: "2027-01-01" }, description: Exclusive. }
+      responses:
+        "200":
+          description: The counts.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [from, to, rows]
+                properties:
+                  from: { type: string, format: date-time }
+                  to: { type: string, format: date-time }
+                  rows:
+                    type: array
+                    items: { $ref: "#/components/schemas/StatsRow" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
         "429": { $ref: "#/components/responses/RateLimited" }
 
   /v1/payments/{id}/sync:
@@ -1323,6 +1477,9 @@ paths:
         - name: status
           in: query
           schema: { $ref: "#/components/schemas/WebhookStatus" }
+        - name: payment_id
+          in: query
+          schema: { type: string }
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Cursor"
       responses:
@@ -1880,6 +2037,15 @@ components:
         last_failure_at: { type: string, format: date-time }
         open_until: { type: string, format: date-time }
 
+    StatsRow:
+      type: object
+      required: [provider, status, count, amount]
+      properties:
+        provider: { $ref: "#/components/schemas/Provider" }
+        status: { $ref: "#/components/schemas/PaymentStatus" }
+        count: { type: integer }
+        amount: { type: integer }
+
     AuditEntry:
       type: object
       required: [id, actor, action, target, status, created_at]
@@ -2213,8 +2379,9 @@ components:
 
     Settings:
       type: object
-      required: [require_idempotency_key, brand_color, logo_url]
+      required: [webhook_url, require_idempotency_key, brand_color, logo_url]
       properties:
+        webhook_url: { type: string, description: Receives payment events; empty when delivery is off. }
         require_idempotency_key:
           type: boolean
           description: When true, payment and refund creation without `Idempotency-Key` get `422 invalid_input`.
@@ -2225,6 +2392,7 @@ components:
       type: object
       additionalProperties: false
       properties:
+        webhook_url: { type: string, description: "An http(s) URL, or empty to stop delivery." }
         require_idempotency_key: { type: boolean }
         brand_color: { type: string, pattern: "^(#[0-9a-fA-F]{6})?$" }
         logo_url: { type: string, maxLength: 500 }
@@ -2275,6 +2443,49 @@ components:
           required: [previous_keys_expire_at]
           properties:
             previous_keys_expire_at: { type: string, format: date-time }
+
+    CreateOperatorRequest:
+      type: object
+      additionalProperties: false
+      required: [email, name, password]
+      properties:
+        email: { type: string, format: email, example: ops@example.com }
+        name: { type: string, example: Sari }
+        password:
+          type: string
+          minLength: 12
+          description: The operator should change it after signing in.
+
+    ConsoleUser:
+      type: object
+      required: [id, email, name, operator, created_at]
+      properties:
+        id: { type: string, example: usr_8d2f0a1b9c3e }
+        email: { type: string, format: email }
+        name: { type: string }
+        operator: { type: boolean }
+        created_at: { type: string, format: date-time }
+
+    ConsoleInviteRequest:
+      type: object
+      additionalProperties: false
+      required: [email]
+      properties:
+        email: { type: string, format: email, example: owner@tokobudi.example }
+        role:
+          type: string
+          enum: [owner, developer, finance, viewer]
+          default: owner
+
+    ConsoleInvite:
+      type: object
+      required: [url]
+      properties:
+        url:
+          type: string
+          format: uri
+          example: https://pay.example.com/console/invite/inv_4b7c...
+          description: The invite link. It is a secret; it works once.
 
     IssueAPIKeyRequest:
       type: object

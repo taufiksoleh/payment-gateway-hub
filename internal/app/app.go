@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -30,6 +31,7 @@ import (
 	"github.com/taufiksoleh/payment-gateway-hub/internal/platform/secret"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/storage/memory"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/storage/postgres"
+	"github.com/taufiksoleh/payment-gateway-hub/internal/transport/console"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/transport/httpapi"
 	"github.com/taufiksoleh/payment-gateway-hub/internal/usecase"
 	"github.com/taufiksoleh/payment-gateway-hub/migrations"
@@ -43,6 +45,7 @@ type App struct {
 	dispatcher    *notify.Dispatcher
 	payments      *usecase.PaymentService
 	compliance    *usecase.ComplianceService
+	console       *usecase.ConsoleService
 	repos         *repositories
 	db            *sql.DB       // nil with in-memory storage
 	redis         *redis.Client // nil without REDIS_URL
@@ -99,31 +102,55 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 
 	a.compliance = usecase.NewComplianceService(usecase.ComplianceServiceDeps{Payments: repos.payments, Audit: repos.audit})
 
+	merchants := usecase.NewMerchantService(usecase.MerchantServiceDeps{
+		Merchants: repos.merchants,
+		Keys:      repos.apiKeys,
+		Creds:     repos.creds,
+		Gateways:  gateways,
+		Routing:   repos.routing,
+	})
+	webhooks := usecase.NewWebhookService(repos.webhooks)
+	fees := usecase.NewFeeService(usecase.FeeServiceDeps{Fees: repos.fees, Settlements: repos.settlements, Gateways: gateways})
+	links := usecase.NewLinkService(usecase.LinkServiceDeps{
+		Links: repos.links, Fees: repos.fees, Routing: repos.routing, Merchants: repos.merchants,
+		Payments: a.payments, Gateways: gateways, PublicURL: cfg.PublicURL,
+	})
+	reconciliation := usecase.NewReconciliationService(usecase.ReconciliationServiceDeps{
+		Payments: repos.payments, Settlements: repos.settlements, Gateways: gateways,
+	})
+	a.console = usecase.NewConsoleService(repos.console, repos.merchants, nil)
+	var backlog outbox.BacklogReporter
+	if br, ok := repos.outbox.(outbox.BacklogReporter); ok {
+		backlog = br
+	}
+	var consoleUI http.Handler
+	if cfg.ConsoleEnabled {
+		consoleUI = console.New(console.Deps{
+			Console: a.console, Payments: a.payments, Merchants: merchants, Webhooks: webhooks, Links: links, Fees: fees,
+			Reconciliation: reconciliation, Compliance: a.compliance, Backlog: backlog, Providers: gateways.Providers(),
+			SignInLimiter: a.limiter(m, cfg.RateLimitConsoleSignInPerMin, "console_sign_in"),
+			PublicURL:     cfg.PublicURL, SecureCookies: strings.HasPrefix(cfg.PublicURL, "https://"), TrustProxy: cfg.TrustProxy,
+			Logger: log,
+		})
+	}
+
 	router := httpapi.NewRouter(httpapi.Deps{
-		Compliance: a.compliance,
-		Payments:   a.payments,
-		Merchants: usecase.NewMerchantService(usecase.MerchantServiceDeps{
-			Merchants: repos.merchants,
-			Keys:      repos.apiKeys,
-			Creds:     repos.creds,
-			Gateways:  gateways,
-			Routing:   repos.routing,
-		}),
-		Webhooks: usecase.NewWebhookService(repos.webhooks),
-		Fees:     usecase.NewFeeService(usecase.FeeServiceDeps{Fees: repos.fees, Settlements: repos.settlements, Gateways: gateways}),
-		Links: usecase.NewLinkService(usecase.LinkServiceDeps{
-			Links: repos.links, Fees: repos.fees, Routing: repos.routing, Merchants: repos.merchants,
-			Payments: a.payments, Gateways: gateways, PublicURL: cfg.PublicURL,
-		}),
-		Reconciliation: usecase.NewReconciliationService(usecase.ReconciliationServiceDeps{
-			Payments: repos.payments, Settlements: repos.settlements, Gateways: gateways,
-		}),
-		Providers:   gateways.Providers(),
-		AdminToken:  cfg.AdminToken,
-		Idempotency: repos.idempotency,
-		RateLimits:  a.rateLimits(m),
-		Logger:      log,
-		Instrument:  m.HTTP,
+		Compliance:     a.compliance,
+		Payments:       a.payments,
+		Merchants:      merchants,
+		Webhooks:       webhooks,
+		Fees:           fees,
+		Links:          links,
+		Reconciliation: reconciliation,
+		ConsoleUsers:   a.console,
+		Console:        consoleUI,
+		PublicURL:      cfg.PublicURL,
+		Providers:      gateways.Providers(),
+		AdminToken:     cfg.AdminToken,
+		Idempotency:    repos.idempotency,
+		RateLimits:     a.rateLimits(m),
+		Logger:         log,
+		Instrument:     m.HTTP,
 	})
 
 	a.server = &http.Server{
@@ -152,6 +179,7 @@ type repositories struct {
 	fees         usecase.FeeRepository
 	savedMethods usecase.SavedMethodRepository
 	audit        usecase.AuditRepository
+	console      usecase.ConsoleRepository
 	merchants    usecase.MerchantRepository
 	apiKeys      usecase.APIKeyRepository
 	creds        usecase.CredentialRepository
@@ -172,6 +200,7 @@ func (a *App) openStorage(ctx context.Context) (*repositories, error) {
 			fees:         memory.NewFeeRepo(),
 			savedMethods: memory.NewSavedMethodRepo(),
 			audit:        memory.NewAuditRepo(),
+			console:      memory.NewConsoleRepo(),
 			orderClaims:  memory.NewOrderClaims(),
 			routing:      memory.NewRoutingRepo(),
 			merchants:    memory.NewMerchantRepo(),
@@ -211,6 +240,7 @@ func (a *App) openStorage(ctx context.Context) (*repositories, error) {
 		fees:         postgres.NewFeeRepo(db),
 		savedMethods: postgres.NewSavedMethodRepo(db, cipher),
 		audit:        postgres.NewAuditRepo(db),
+		console:      postgres.NewConsoleRepo(db, cipher),
 		merchants:    postgres.NewMerchantRepo(db),
 		apiKeys:      postgres.NewAPIKeyRepo(db),
 		creds:        postgres.NewCredentialRepo(db, cipher),
@@ -371,6 +401,9 @@ func (a *App) housekeeping(ctx context.Context) {
 			a.purge(ctx, "delivered webhooks", func() (int64, error) {
 				return a.repos.outbox.Purge(ctx, now.Add(-outbox.DeliveredRetention))
 			})
+			a.purge(ctx, "expired console sessions", func() (int64, error) {
+				return a.console.PurgeSessions(ctx)
+			})
 			if days := a.cfg.CustomerDataRetentionDays; days > 0 {
 				a.purge(ctx, "expired customer data", func() (int64, error) {
 					n, err := a.compliance.EraseExpiredCustomerData(ctx, time.Duration(days)*24*time.Hour)
@@ -396,20 +429,22 @@ func (a *App) purge(ctx context.Context, what string, fn func() (int64, error)) 
 // share one limit, and in process memory otherwise.
 func (a *App) rateLimits(m *metrics.Metrics) httpapi.RateLimits {
 	cfg := a.cfg
-	limiter := func(perMinute int, scope string) ratelimit.Limiter {
-		if perMinute == 0 {
-			return nil // disabled
-		}
-		burst := ratelimit.BurstFor(perMinute)
-		if a.redis != nil {
-			return m.Limiter(redislimit.New(a.redis, "hub:ratelimit:", perMinute, burst, a.log), scope)
-		}
-		return m.Limiter(ratelimit.NewTokenBucket(perMinute, burst), scope)
-	}
 	return httpapi.RateLimits{
-		PerIP:       limiter(cfg.RateLimitIPPerMin, "ip"),
-		PerMerchant: limiter(cfg.RateLimitMerchantPerMin, "merchant"),
-		Admin:       limiter(cfg.RateLimitAdminPerMin, "admin"),
+		PerIP:       a.limiter(m, cfg.RateLimitIPPerMin, "ip"),
+		PerMerchant: a.limiter(m, cfg.RateLimitMerchantPerMin, "merchant"),
+		Admin:       a.limiter(m, cfg.RateLimitAdminPerMin, "admin"),
 		TrustProxy:  cfg.TrustProxy,
 	}
+}
+
+// limiter returns nil (no limit) when perMinute is zero.
+func (a *App) limiter(m *metrics.Metrics, perMinute int, scope string) ratelimit.Limiter {
+	if perMinute == 0 {
+		return nil
+	}
+	burst := ratelimit.BurstFor(perMinute)
+	if a.redis != nil {
+		return m.Limiter(redislimit.New(a.redis, "hub:ratelimit:", perMinute, burst, a.log), scope)
+	}
+	return m.Limiter(ratelimit.NewTokenBucket(perMinute, burst), scope)
 }

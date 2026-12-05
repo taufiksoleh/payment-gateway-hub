@@ -1,0 +1,15 @@
+{{template "head" .}}
+<h1>API keys</h1>
+{{with .Data}}
+{{with .NewKey}}<div class="card"><b>New API key</b> — copy it now; it won't be shown again:<code class="secret">{{.}}</code></div>{{end}}
+<table><tr><th>Key</th><th>Created</th><th>Last used</th><th>Expires</th><th>Revoked</th><th></th></tr>
+{{range .Keys}}<tr><td>…{{.Hint}}</td><td>{{when .CreatedAt}}</td><td>{{whenp .LastUsedAt}}</td><td>{{whenp .ExpiresAt}}</td><td>{{whenp .RevokedAt}}</td>
+<td>{{if not .RevokedAt}}<form method="post" action="/console/keys/{{.ID}}/revoke" class="inline">{{template "csrf" $}}<button class="secondary" type="submit">Revoke</button></form>{{end}}</td></tr>{{end}}
+</table>
+<h2>Rotate</h2>
+<form method="post" action="/console/keys/rotate" class="card row">{{template "csrf" $}}
+<label><span>Old keys keep working for (hours)</span><input type="number" name="grace_hours" value="24" min="0" max="168"></label>
+<label><button type="submit">Issue a new key</button></label>
+</form>
+{{end}}
+{{template "foot" .}}

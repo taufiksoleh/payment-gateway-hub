@@ -236,6 +236,20 @@ func (r *PaymentRepo) FindByStatusToken(ctx context.Context, token string) (*dom
 	return r.scan(r.db.QueryRowContext(ctx, `SELECT `+paymentColumns+` FROM payments WHERE status_token = $1`, token))
 }
 
+func (r *PaymentRepo) Stats(ctx context.Context, merchantID string, from, to time.Time) ([]usecase.PaymentStats, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT provider, status, count(*), coalesce(sum(amount), 0) FROM payments
+		WHERE merchant_id = $1 AND created_at >= $2 AND created_at < $3
+		GROUP BY provider, status ORDER BY provider, status`, merchantID, from, to)
+	if err != nil {
+		return nil, err
+	}
+	return collect(rows, func(row scanner) (*usecase.PaymentStats, error) {
+		var s usecase.PaymentStats
+		err := row.Scan(&s.Provider, &s.Status, &s.Count, &s.Amount)
+		return &s, err
+	})
+}
+
 func (r *PaymentRepo) FindByCustomer(ctx context.Context, merchantID, email, phone string) ([]domain.Payment, error) {
 	emailIdx, phoneIdx := r.cipher.Index(domain.NormalizeEmail(email)), r.cipher.Index(domain.NormalizePhone(phone))
 	if emailIdx == "" && phoneIdx == "" {

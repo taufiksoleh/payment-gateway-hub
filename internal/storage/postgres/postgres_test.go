@@ -205,6 +205,17 @@ func TestRepositories(t *testing.T) {
 		}
 	})
 
+	t.Run("console contract", func(t *testing.T) {
+		mm, _ := domain.NewMerchant("mch_con_"+suffix, "Console", "", "whsec", now)
+		if err := merchants.Create(ctx, mm); err != nil {
+			t.Fatal(err)
+		}
+		storagetest.RunConsoleContract(t, postgres.NewConsoleRepo(db, cipher), mm.ID, "con_"+strings.ReplaceAll(suffix, ".", "")+"_")
+		if page, err := merchants.List(ctx, 1, ""); err != nil || len(page) != 1 {
+			t.Fatalf("merchant list: %d %v", len(page), err)
+		}
+	})
+
 	t.Run("audit contract", func(t *testing.T) {
 		storagetest.RunAuditContract(t, postgres.NewAuditRepo(db), "mch_aud_"+suffix, "aud_"+strings.ReplaceAll(suffix, ".", "")+"_")
 	})

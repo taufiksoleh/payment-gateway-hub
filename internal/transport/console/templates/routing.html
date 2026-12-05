@@ -1,0 +1,14 @@
+{{template "head" .}}
+<h1>Routing</h1>
+{{with .Data}}
+<p class="muted">Which providers serve a payment when the request names none. Rules match by method, channel and amount; the first match wins, then <code>default</code>. Strategy <code>cheapest</code> orders providers by estimated fee. {{if not .UpdatedAt.IsZero}}Updated {{when .UpdatedAt}}.{{end}}</p>
+<form method="post" action="/console/routing" class="card">{{template "csrf" $}}
+<textarea name="routing" rows="18" spellcheck="false">{{.JSON}}</textarea>
+<p><button type="submit">Save routing</button></p>
+</form>
+<h2>Provider health</h2>
+{{if .Health}}<table><tr><th>Provider</th><th>Method</th><th>Channel</th><th>State</th><th class="num">Failures</th><th>Open until</th></tr>
+{{range .Health}}<tr><td>{{.Key.Provider}}</td><td>{{.Key.Method}}</td><td>{{.Key.Channel}}</td><td class="status {{.State}}">{{.State}}</td><td class="num">{{.ConsecutiveFailures}}</td><td>{{when .OpenUntil}}</td></tr>{{end}}</table>
+{{else}}<p class="muted">No failures recorded.</p>{{end}}
+{{end}}
+{{template "foot" .}}

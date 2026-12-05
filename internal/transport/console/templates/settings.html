@@ -1,0 +1,18 @@
+{{template "head" .}}
+<h1>Settings</h1>
+{{with .Data}}{{$m := .Merchant}}
+{{with .NewSecret}}<div class="card"><b>New webhook signing secret</b> — update your server now; it won't be shown again:<code class="secret">{{.}}</code></div>{{end}}
+<form method="post" action="/console/settings" class="card stack">{{template "csrf" $}}
+<label><span>Webhook URL (empty stops delivery)</span><input type="url" name="webhook_url" value="{{$m.WebhookURL}}"></label>
+<label class="check"><input type="checkbox" name="require_idempotency_key" {{if $m.RequireIdempotencyKey}}checked{{end}}> Require an Idempotency-Key on payment and refund requests</label>
+<label><span>Checkout accent colour (#rrggbb)</span><input type="text" name="brand_color" value="{{$m.BrandColor}}" pattern="#[0-9a-fA-F]{6}"></label>
+<label><span>Checkout logo URL (https)</span><input type="url" name="logo_url" value="{{$m.LogoURL}}"></label>
+<button type="submit">Save</button>
+</form>
+<h2>Webhook signing secret</h2>
+<form method="post" action="/console/settings/webhook-secret" class="card">{{template "csrf" $}}
+<p class="muted" style="margin-top:0">Rotating takes effect at once: webhooks are signed with the new secret from now on.</p>
+<button class="danger" type="submit">Rotate secret</button>
+</form>
+{{end}}
+{{template "foot" .}}
