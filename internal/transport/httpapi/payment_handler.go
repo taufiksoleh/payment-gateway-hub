@@ -46,6 +46,13 @@ func (req createPaymentRequest) toInput() usecase.CreatePaymentInput {
 	return in
 }
 
+// paymentJSON is a payment as the API returns it, with its status page URL.
+func (h *handlers) paymentJSON(p domain.Payment) dto.Payment {
+	out := dto.FromPayment(p)
+	out.StatusURL = h.payments.StatusURL(&p)
+	return out
+}
+
 // POST /v1/payments
 func (h *handlers) createPayment(w http.ResponseWriter, r *http.Request) {
 	var req createPaymentRequest
@@ -59,7 +66,7 @@ func (h *handlers) createPayment(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, dto.FromPayment(*p))
+	writeJSON(w, http.StatusCreated, h.paymentJSON(*p))
 }
 
 // GET /v1/payments/{id}
@@ -70,7 +77,7 @@ func (h *handlers) getPayment(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, dto.FromPayment(*p))
+	writeJSON(w, http.StatusOK, h.paymentJSON(*p))
 }
 
 // POST /v1/payments/{id}/sync
@@ -81,7 +88,7 @@ func (h *handlers) syncPayment(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, dto.FromPayment(*p))
+	writeJSON(w, http.StatusOK, h.paymentJSON(*p))
 }
 
 type refundRequest struct {
@@ -102,7 +109,7 @@ func (h *handlers) refundPayment(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, dto.FromPayment(*p))
+	writeJSON(w, http.StatusOK, h.paymentJSON(*p))
 }
 
 // POST /webhooks/{provider}/{merchantID}
@@ -142,7 +149,7 @@ func (h *handlers) listPayments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, paymentListResponse{
-		Payments:   mapSlice(page.Payments, dto.FromPayment),
+		Payments:   mapSlice(page.Payments, h.paymentJSON),
 		NextCursor: page.NextCursor,
 	})
 }
@@ -153,6 +160,7 @@ func paymentFilter(q url.Values) (usecase.PaymentFilter, error) {
 		Provider: domain.Provider(q.Get("provider")),
 		Method:   domain.Method(q.Get("method")),
 		OrderID:  q.Get("order_id"),
+		LinkID:   q.Get("link_id"),
 		Cursor:   q.Get("cursor"),
 	}
 	var err error

@@ -26,11 +26,16 @@ type Payment struct {
 	FailureReason    string            `json:"failure_reason,omitempty"`
 	Description      string            `json:"description,omitempty"`
 	Customer         *Customer         `json:"customer,omitempty"`
-	Action           Action            `json:"action"`
-	ExpiresAt        *time.Time        `json:"expires_at,omitempty"`
-	PaidAt           *time.Time        `json:"paid_at,omitempty"`
-	CreatedAt        time.Time         `json:"created_at"`
-	UpdatedAt        time.Time         `json:"updated_at"`
+	// LinkID is the payment link the customer paid through.
+	LinkID string `json:"link_id,omitempty"`
+	// StatusURL is the customer's status page. API responses only: send it
+	// to the customer, who can follow the payment there.
+	StatusURL string     `json:"status_url,omitempty"`
+	Action    Action     `json:"action"`
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	PaidAt    *time.Time `json:"paid_at,omitempty"`
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
 }
 
 type ProviderAttempt struct {
@@ -70,6 +75,7 @@ func FromPayment(p domain.Payment) Payment {
 		Status:         string(p.Status),
 		FailureReason:  p.FailureReason,
 		Description:    p.Description,
+		LinkID:         p.LinkID,
 		Action:         Action(p.Action),
 		PaidAt:         p.PaidAt,
 		CreatedAt:      p.CreatedAt,

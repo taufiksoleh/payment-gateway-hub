@@ -116,6 +116,17 @@ func (r *PaymentRepo) List(_ context.Context, merchantID string, f usecase.Payme
 	return pageNewestFirst(matches, paymentKey, cursor, f.Limit), nil
 }
 
+func (r *PaymentRepo) FindByStatusToken(_ context.Context, token string) (*domain.Payment, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, p := range r.byID {
+		if token != "" && p.StatusToken == token {
+			return &p, nil
+		}
+	}
+	return nil, domain.ErrNotFound
+}
+
 func (r *PaymentRepo) FindByReferences(_ context.Context, merchantID string, provider domain.Provider, ids, providerRefs []string) ([]domain.Payment, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -150,6 +161,7 @@ func matchesFilter(p domain.Payment, f usecase.PaymentFilter) bool {
 		f.Provider != "" && p.Provider != f.Provider,
 		f.Method != "" && p.Method != f.Method,
 		f.OrderID != "" && p.OrderID != f.OrderID,
+		f.LinkID != "" && p.LinkID != f.LinkID,
 		!f.CreatedFrom.IsZero() && p.CreatedAt.Before(f.CreatedFrom),
 		!f.CreatedTo.IsZero() && !p.CreatedAt.Before(f.CreatedTo):
 		return false

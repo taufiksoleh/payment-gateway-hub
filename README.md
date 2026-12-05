@@ -31,6 +31,7 @@ merchant's own vendor account.
 - API key rotation without downtime: old keys keep working through a grace period
 - Routing rules per merchant with automatic failover: when a gateway errors or times out, the payment is created at the next one
 - Provider health: gateway channels that keep failing are tried last until they recover
+- Payment links with a hosted checkout page, and a status page for every payment that shows the customer how to pay (VA number, QRIS code) and the result
 - Settlement reconciliation: import each vendor's settlement report, match it to payments, and list what was paid but never settled, settled but unknown, or settled for the wrong amount. CSV exports for accounting
 - Prometheus metrics on a separate port: HTTP, providers, payments, webhook delivery and backlog, rate limits
 - Plain Go: standard library router, `database/sql`, `log/slog`. One external dependency (pgx)
@@ -82,6 +83,42 @@ curl -s -X PUT localhost:8080/v1/routing -H "Authorization: Bearer $API_KEY" -d 
 - **Why failing over after a timeout is safe:** the vendor that timed out may
   still have opened the payment. The customer never sees its payment
   instructions, so it can't be paid, and it expires.
+
+### Payment links and customer pages
+
+For merchants who sell over WhatsApp or Instagram and have no checkout page:
+
+```bash
+curl -s -X POST localhost:8080/v1/payment-links -H "Authorization: Bearer $API_KEY" -d '{
+  "amount": 75000,
+  "description": "Kaos hitam ukuran L",
+  "channels": [{"method": "qris", "channel": "qris"}, {"method": "virtual_account", "channel": "bca"}]
+}'
+#   → {"id":"plk_...","url":"http://localhost:8080/pay/plk_...","status":"active",...}
+```
+
+- **The link:** opens a checkout page where the customer picks a channel,
+  optionally enters name, email and phone, and pays.
+- **Amount:** omit `amount` and the customer enters it, e.g. for donations.
+- **Single or multiple use:** links are single-use by default (closed once
+  paid); `"single_use": false` keeps one open for many customers.
+- **Choosing the vendor:** without `provider`, your routing rules pick the
+  vendor, with failover.
+
+**Status pages.** Every payment's `status_url` is a page for the customer:
+- **While pending:** the virtual account number, a QRIS code (drawn by the hub
+  even when the vendor only returns the QR text), the payment code, or a
+  button to the e-wallet app. It refreshes until paid.
+- **Afterwards:** the result.
+- **Return address:** e-wallet and hosted flows send the customer back to it
+  unless you set `return_url`.
+- **Keep it private:** the URL is a secret like a password reset link, so
+  share it only with that customer.
+- **Language:** the pages are in Indonesian, have no JavaScript, and send no
+  `Referer`.
+
+Set `PUBLIC_URL` to the address customers use to reach the hub (for example
+`https://pay.example.com`), so links and status pages point there.
 
 ### Reconciliation
 
@@ -279,6 +316,12 @@ code and the webhook you receive. A running hub serves it too:
 | POST | `/v1/payments/{id}/sync` | API key | Pull latest status from the vendor |
 | POST | `/v1/payments/{id}/refunds` | API key | Refund (`amount` optional, defaults to full) |
 | GET | `/v1/payments/export` | API key | Payments as CSV (same filters as listing) |
+| POST | `/v1/payment-links` | API key | Create a payment link |
+| GET | `/v1/payment-links` | API key | Your payment links |
+| GET | `/v1/payment-links/{id}` | API key | One payment link |
+| POST | `/v1/payment-links/{id}/deactivate` | API key | Stop a link from taking payments |
+| GET, POST | `/pay/{id}` | — | Checkout page of a link (for shoppers) |
+| GET | `/status/{token}` | — | A payment's status page (for shoppers) |
 | POST | `/v1/settlements/imports` | API key | Import a vendor settlement report (CSV body) |
 | GET | `/v1/settlements/lines` | API key | Imported settlement lines |
 | GET | `/v1/settlements/lines/export` | API key | Settlement lines as CSV |
@@ -598,6 +641,7 @@ This is a solid foundation, not yet production-certified. Before going live:
 - **`Idempotency-Key` is optional by default.** A client that retries a refund *without* it can refund again, up to the amount still refundable. Turn on `require_idempotency_key` to prevent that.
 - **Midtrans cards** need client-side tokenization (Snap/JS) and are not supported.
 - **Provider health is per instance.** Each hub instance learns about outages from its own traffic.
+- **Recurring payments aren't built.** Saving a customer's e-wallet or card for later charges works differently at each vendor and needs testing against their sandboxes first.
 - **Settlement reports are uploaded, not fetched.** Column names are detected from common headers; vendor-specific presets and automatic download through vendor reporting APIs aren't built yet.
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) for what comes next.

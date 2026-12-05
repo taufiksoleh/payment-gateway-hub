@@ -55,18 +55,25 @@ func newTestServer(t *testing.T, opts ...func(*httpapi.Deps)) *testServer {
 	payments := memory.NewPaymentRepo(ob)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 
+	paymentSvc := usecase.NewPaymentService(usecase.PaymentServiceDeps{
+		Payments:  payments,
+		Claims:    memory.NewOrderClaims(),
+		Creds:     credRepo,
+		Gateways:  registry,
+		Routing:   routing,
+		Health:    circuit.New[usecase.ProviderKey](5, time.Minute),
+		PublicURL: "https://pay.example.test",
+		Logger:    log,
+	})
+
 	deps := httpapi.Deps{
 		Merchants: usecase.NewMerchantService(usecase.MerchantServiceDeps{
 			Merchants: merchantRepo, Keys: memory.NewAPIKeyRepo(), Creds: credRepo, Gateways: registry, Routing: routing,
 		}),
-		Payments: usecase.NewPaymentService(usecase.PaymentServiceDeps{
-			Payments: payments,
-			Claims:   memory.NewOrderClaims(),
-			Creds:    credRepo,
-			Gateways: registry,
-			Routing:  routing,
-			Health:   circuit.New[usecase.ProviderKey](5, time.Minute),
-			Logger:   log,
+		Payments: paymentSvc,
+		Links: usecase.NewLinkService(usecase.LinkServiceDeps{
+			Links: memory.NewLinkRepo(payments), Merchants: merchantRepo, Payments: paymentSvc, Gateways: registry,
+			PublicURL: "https://pay.example.test",
 		}),
 		Webhooks: usecase.NewWebhookService(ob),
 		Reconciliation: usecase.NewReconciliationService(usecase.ReconciliationServiceDeps{

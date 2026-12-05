@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/taufiksoleh/payment-gateway-hub/internal/domain"
@@ -23,14 +24,15 @@ const (
 )
 
 type PaymentService struct {
-	payments PaymentRepository
-	claims   OrderClaims
-	creds    CredentialRepository
-	gateways GatewayResolver
-	routing  RoutingRepository
-	health   ProviderHealth
-	log      *slog.Logger
-	now      func() time.Time
+	payments  PaymentRepository
+	claims    OrderClaims
+	creds     CredentialRepository
+	gateways  GatewayResolver
+	routing   RoutingRepository
+	health    ProviderHealth
+	publicURL string
+	log       *slog.Logger
+	now       func() time.Time
 }
 
 type PaymentServiceDeps struct {
@@ -40,8 +42,12 @@ type PaymentServiceDeps struct {
 	Gateways GatewayResolver
 	Routing  RoutingRepository
 	Health   ProviderHealth
-	Logger   *slog.Logger     // optional
-	Now      func() time.Time // optional
+	// PublicURL is the hub's address as customers reach it, such as
+	// https://pay.example.com. Hosted and e-wallet flows return customers to
+	// the payment's status page there unless the merchant sets return_url.
+	PublicURL string           // optional
+	Logger    *slog.Logger     // optional
+	Now       func() time.Time // optional
 }
 
 func NewPaymentService(d PaymentServiceDeps) *PaymentService {
@@ -52,14 +58,15 @@ func NewPaymentService(d PaymentServiceDeps) *PaymentService {
 		d.Logger = slog.Default()
 	}
 	return &PaymentService{
-		payments: d.Payments,
-		claims:   d.Claims,
-		creds:    d.Creds,
-		gateways: d.Gateways,
-		routing:  d.Routing,
-		health:   d.Health,
-		log:      d.Logger,
-		now:      d.Now,
+		payments:  d.Payments,
+		claims:    d.Claims,
+		creds:     d.Creds,
+		gateways:  d.Gateways,
+		routing:   d.Routing,
+		health:    d.Health,
+		publicURL: strings.TrimRight(d.PublicURL, "/"),
+		log:       d.Logger,
+		now:       d.Now,
 	}
 }
 
@@ -74,6 +81,7 @@ type CreatePaymentInput struct {
 	Customer    domain.Customer
 	ExpiresAt   time.Time
 	ReturnURL   string
+	LinkID      string // set when created through a payment link
 }
 
 // Create opens a payment at a provider. A repeated order id returns the
@@ -95,6 +103,8 @@ func (s *PaymentService) Create(ctx context.Context, merchantID string, in Creat
 
 	p, err := domain.NewPayment(domain.NewPaymentParams{
 		ID:          id.New("pay"),
+		StatusToken: id.Secret("pst"),
+		LinkID:      in.LinkID,
 		MerchantID:  merchantID,
 		OrderID:     in.OrderID,
 		Provider:    candidates[0].provider,
@@ -130,7 +140,11 @@ func (s *PaymentService) Create(ctx context.Context, merchantID string, in Creat
 
 	// Providers are called before saving, so a failed create leaves nothing
 	// behind and the merchant can retry with the same order id.
-	res, err := s.openAtProvider(ctx, p, candidates, in.Provider != "", in.ReturnURL)
+	returnURL := in.ReturnURL
+	if returnURL == "" {
+		returnURL = s.StatusURL(p)
+	}
+	res, err := s.openAtProvider(ctx, p, candidates, in.Provider != "", returnURL)
 	if err != nil {
 		return nil, err
 	}
@@ -259,6 +273,20 @@ func (s *PaymentService) recordHealth(key ProviderKey, err error) {
 // ProviderHealth lists provider channels with recent failures.
 func (s *PaymentService) ProviderHealth() []circuit.Status[ProviderKey] {
 	return s.health.Snapshot(s.now())
+}
+
+// StatusURL is the customer's status page for p, or "" without a public URL
+// or status token.
+func (s *PaymentService) StatusURL(p *domain.Payment) string {
+	if s.publicURL == "" || p.StatusToken == "" {
+		return ""
+	}
+	return s.publicURL + "/status/" + p.StatusToken
+}
+
+// ByStatusToken finds the payment a customer status page shows.
+func (s *PaymentService) ByStatusToken(ctx context.Context, token string) (*domain.Payment, error) {
+	return s.payments.FindByStatusToken(ctx, token)
 }
 
 // findOrder returns the merchant's payment for orderID, or nil if none exists.

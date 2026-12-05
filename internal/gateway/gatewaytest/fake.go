@@ -18,6 +18,8 @@ type Fake struct {
 	Name domain.Provider
 
 	CreateErr error
+	// Action, if set, replaces the default virtual account instructions.
+	Action    *domain.PaymentAction
 	StatusRes *gateway.StatusResult
 	RefundErr error
 	// RefundLostErr, if set, makes Refund carry out the refund but return
@@ -57,10 +59,14 @@ func (f *Fake) CreatePayment(_ context.Context, _ domain.GatewayCredential, req 
 	if f.CreateErr != nil {
 		return nil, f.CreateErr
 	}
+	action := domain.PaymentAction{VirtualAccountNumber: "8800123456"}
+	if f.Action != nil {
+		action = *f.Action
+	}
 	return &gateway.CreatePaymentResult{
 		ProviderRef: "fake-" + req.PaymentID,
 		Status:      domain.StatusPending,
-		Action:      domain.PaymentAction{VirtualAccountNumber: "8800123456"},
+		Action:      action,
 	}, nil
 }
 

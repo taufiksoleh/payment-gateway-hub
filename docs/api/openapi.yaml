@@ -47,6 +47,10 @@ servers:
 tags:
   - name: Payments
     description: Create, read, sync and refund payments.
+  - name: Payment links
+    description: Shareable links to a hosted checkout, for merchants without a checkout of their own.
+  - name: Customer pages
+    description: HTML pages for shoppers, in Indonesian. Not for API clients.
   - name: Reconciliation
     description: Import vendors' settlement reports, find what doesn't add up, export for accounting.
   - name: Webhooks
@@ -539,6 +543,10 @@ paths:
           in: query
           description: Your order reference, exact match.
           schema: { type: string }
+        - name: link_id
+          in: query
+          description: Payments made through this payment link.
+          schema: { type: string }
         - name: created_from
           in: query
           description: Inclusive. Encode `+` in offsets as `%2B`, or use `Z`.
@@ -693,6 +701,167 @@ paths:
               schema: { $ref: "#/components/schemas/Error" }
         "429": { $ref: "#/components/responses/RateLimited" }
         "502": { $ref: "#/components/responses/ProviderError" }
+
+  /v1/payment-links:
+    post:
+      tags: [Payment links]
+      operationId: createPaymentLink
+      summary: Create a payment link
+      description: |
+        Returns a `url` to share (over WhatsApp, Instagram, email). It opens
+        the hub's checkout page, where the customer picks one of `channels`
+        and pays; the payment then shows up like any other, with `link_id`
+        set. Without `provider`, your routing rules pick the vendor, with
+        failover.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreatePaymentLinkRequest" }
+            example:
+              amount: 75000
+              description: Kaos hitam ukuran L
+              channels:
+                - { method: qris, channel: qris }
+                - { method: virtual_account, channel: bca }
+      responses:
+        "201":
+          description: The link.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PaymentLink" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+    get:
+      tags: [Payment links]
+      operationId: listPaymentLinks
+      summary: List your payment links
+      description: Newest first.
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: One page of links.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PaymentLinkList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /v1/payment-links/{id}:
+    get:
+      tags: [Payment links]
+      operationId: getPaymentLink
+      summary: Get a payment link
+      parameters:
+        - $ref: "#/components/parameters/LinkID"
+      responses:
+        "200":
+          description: The link. Its payments are at `GET /v1/payments?link_id=`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PaymentLink" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /v1/payment-links/{id}/deactivate:
+    post:
+      tags: [Payment links]
+      operationId: deactivatePaymentLink
+      summary: Stop a payment link from taking payments
+      description: Payments already started through it are not affected.
+      parameters:
+        - $ref: "#/components/parameters/LinkID"
+      responses:
+        "200":
+          description: The link, now deactivated.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PaymentLink" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /pay/{id}:
+    parameters:
+      - $ref: "#/components/parameters/LinkID"
+    get:
+      tags: [Customer pages]
+      operationId: checkoutPage
+      summary: Checkout page of a payment link
+      description: |
+        Shows the merchant, description, amount (or an amount field) and the
+        offered channels. A single-use link with a payment waiting redirects
+        to that payment's status page.
+      security: []
+      responses:
+        "200": { description: The checkout form., content: { text/html: { schema: { type: string } } } }
+        "303": { description: To the pending payment's status page. }
+        "404": { description: No such link., content: { text/html: { schema: { type: string } } } }
+        "410": { description: The link is paid, expired or deactivated., content: { text/html: { schema: { type: string } } } }
+        "429": { $ref: "#/components/responses/RateLimited" }
+    post:
+      tags: [Customer pages]
+      operationId: submitCheckout
+      summary: Pay through a payment link
+      description: The checkout form's submission. Creates the payment and redirects to its status page.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [channel]
+              properties:
+                channel: { type: string, description: "`<method>:<channel>`", example: "qris:qris" }
+                amount: { type: integer, description: Open-amount links only. }
+                name: { type: string }
+                email: { type: string }
+                phone: { type: string }
+      responses:
+        "303": { description: To the new payment's status page. }
+        "404": { description: No such link., content: { text/html: { schema: { type: string } } } }
+        "409": { description: The link stopped taking payments., content: { text/html: { schema: { type: string } } } }
+        "410": { description: The link is paid, expired or deactivated., content: { text/html: { schema: { type: string } } } }
+        "422": { description: The form again, with what to fix., content: { text/html: { schema: { type: string } } } }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "502": { description: The vendor couldn't create the payment., content: { text/html: { schema: { type: string } } } }
+
+  /status/{token}:
+    get:
+      tags: [Customer pages]
+      operationId: paymentStatusPage
+      summary: A payment's status page
+      description: |
+        Payment instructions (virtual account number, QRIS code, payment
+        code, app or checkout button) while pending, refreshing every 10
+        seconds; the result afterwards. The URL is the payment's
+        `status_url`: share it only with the customer.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/StatusToken"
+      responses:
+        "200": { description: The page., content: { text/html: { schema: { type: string } } } }
+        "404": { description: No such payment., content: { text/html: { schema: { type: string } } } }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /status/{token}/qr.png:
+    get:
+      tags: [Customer pages]
+      operationId: paymentQRCode
+      summary: The payment's QRIS code as an image
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/StatusToken"
+      responses:
+        "200": { description: A PNG QR code., content: { image/png: { schema: { type: string, format: binary } } } }
+        "404": { description: No such payment, or it has no QR code. }
+        "429": { $ref: "#/components/responses/RateLimited" }
 
   /v1/settlements/imports:
     post:
@@ -1061,6 +1230,18 @@ components:
       required: true
       description: Payment id.
       schema: { type: string, example: pay_7c2e9f1a3b5d }
+    LinkID:
+      name: id
+      in: path
+      required: true
+      description: Payment link id.
+      schema: { type: string, example: plk_5e6f7a8b9c0d }
+    StatusToken:
+      name: token
+      in: path
+      required: true
+      description: From the payment's `status_url`.
+      schema: { type: string }
     WebhookID:
       name: id
       in: path
@@ -1280,6 +1461,11 @@ components:
         failure_reason: { $ref: "#/components/schemas/FailureReason" }
         description: { type: string }
         customer: { $ref: "#/components/schemas/Customer" }
+        link_id: { type: string, description: The payment link the customer paid through. }
+        status_url:
+          type: string
+          format: uri
+          description: The customer's status page with payment instructions; send it to the customer. In API responses only, not in webhooks.
         action: { $ref: "#/components/schemas/PaymentAction" }
         expires_at: { type: string, format: date-time }
         paid_at: { type: string, format: date-time }
@@ -1353,6 +1539,69 @@ components:
         consecutive_failures: { type: integer, minimum: 1 }
         last_failure_at: { type: string, format: date-time }
         open_until: { type: string, format: date-time }
+
+    PaymentLinkChannel:
+      type: object
+      required: [method, channel]
+      properties:
+        method: { $ref: "#/components/schemas/Method" }
+        channel: { $ref: "#/components/schemas/Channel" }
+
+    CreatePaymentLinkRequest:
+      type: object
+      additionalProperties: false
+      required: [description, channels]
+      properties:
+        amount:
+          type: integer
+          minimum: 1000
+          description: Omit to let the customer enter an amount (Rp1.000–Rp100.000.000).
+        description: { type: string, maxLength: 255, description: Shown to the customer. }
+        channels:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: { $ref: "#/components/schemas/PaymentLinkChannel" }
+        provider:
+          $ref: "#/components/schemas/Provider"
+          description: Omit to let your routing rules choose.
+        single_use:
+          type: boolean
+          default: true
+          description: Close the link once a payment through it is paid.
+        expires_at: { type: string, format: date-time }
+
+    PaymentLink:
+      type: object
+      required: [id, url, status, description, channels, single_use, payments, created_at]
+      properties:
+        id: { type: string, example: plk_5e6f7a8b9c0d }
+        url: { type: string, format: uri, description: The checkout page to share. }
+        status:
+          type: string
+          enum: [active, completed, expired, deactivated]
+          description: "`completed`: a single-use link was paid."
+        amount: { type: integer, description: Absent for open-amount links. }
+        description: { type: string }
+        channels:
+          type: array
+          items: { $ref: "#/components/schemas/PaymentLinkChannel" }
+        provider: { $ref: "#/components/schemas/Provider" }
+        single_use: { type: boolean }
+        payments: { type: integer, description: Payments started through the link. }
+        expires_at: { type: string, format: date-time }
+        paid_at: { type: string, format: date-time, description: When the first payment through it was paid. }
+        deactivated_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
+
+    PaymentLinkList:
+      type: object
+      required: [links]
+      properties:
+        links:
+          type: array
+          items: { $ref: "#/components/schemas/PaymentLink" }
+        next_cursor: { type: string }
 
     SettlementType:
       type: string

@@ -53,7 +53,7 @@ const paymentColumns = `id, merchant_id, order_id, provider, provider_ref, metho
 	amount, currency, refunded_amount, status, failure_reason, description,
 	customer_name, customer_email, customer_phone, action,
 	expires_at, paid_at, created_at, updated_at, version, pending_refund_amount, pending_refunds,
-	provider_attempts`
+	provider_attempts, link_id, status_token`
 
 // jsonColumns holds the payment fields stored as JSON, encoded.
 type jsonColumns struct {
@@ -90,12 +90,12 @@ func (r *PaymentRepo) Create(ctx context.Context, p *domain.Payment) error {
 	}
 	err = inTx(ctx, r.db, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO payments (`+paymentColumns+`)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)`,
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27)`,
 			p.ID, p.MerchantID, p.OrderID, p.Provider, p.ProviderRef, p.Method, p.Channel,
 			p.Amount, p.Currency, p.RefundedAmount, p.Status, p.FailureReason, p.Description,
 			p.Customer.Name, p.Customer.Email, p.Customer.Phone, cols.action,
 			nullTime(p.ExpiresAt), p.PaidAt, p.CreatedAt, p.UpdatedAt, p.Version, p.PendingRefundAmount, cols.refunds,
-			cols.attempts,
+			cols.attempts, nullString(p.LinkID), p.StatusToken,
 		); err != nil {
 			return mapError(err)
 		}
@@ -184,6 +184,9 @@ func (r *PaymentRepo) List(ctx context.Context, merchantID string, f usecase.Pay
 	if f.OrderID != "" {
 		q.where("order_id = " + q.arg(f.OrderID))
 	}
+	if f.LinkID != "" {
+		q.where("link_id = " + q.arg(f.LinkID))
+	}
 	if !f.CreatedFrom.IsZero() {
 		q.where("created_at >= " + q.arg(f.CreatedFrom))
 	}
@@ -197,6 +200,13 @@ func (r *PaymentRepo) List(ctx context.Context, merchantID string, f usecase.Pay
 		return nil, err
 	}
 	return collect(rows, scanPayment)
+}
+
+func (r *PaymentRepo) FindByStatusToken(ctx context.Context, token string) (*domain.Payment, error) {
+	if token == "" {
+		return nil, domain.ErrNotFound
+	}
+	return scanPayment(r.db.QueryRowContext(ctx, `SELECT `+paymentColumns+` FROM payments WHERE status_token = $1`, token))
 }
 
 func (r *PaymentRepo) FindByReferences(ctx context.Context, merchantID string, provider domain.Provider, ids, providerRefs []string) ([]domain.Payment, error) {
@@ -238,6 +248,7 @@ func scanPayment(row scanner) (*domain.Payment, error) {
 		action    []byte
 		refunds   []byte
 		attempts  []byte
+		linkID    sql.NullString
 		expiresAt sql.NullTime
 		paidAt    sql.NullTime
 	)
@@ -246,7 +257,7 @@ func scanPayment(row scanner) (*domain.Payment, error) {
 		&p.Amount, &p.Currency, &p.RefundedAmount, &p.Status, &p.FailureReason, &p.Description,
 		&p.Customer.Name, &p.Customer.Email, &p.Customer.Phone, &action,
 		&expiresAt, &paidAt, &p.CreatedAt, &p.UpdatedAt, &p.Version, &p.PendingRefundAmount, &refunds,
-		&attempts,
+		&attempts, &linkID, &p.StatusToken,
 	)
 	if err != nil {
 		return nil, mapError(err)
@@ -257,6 +268,7 @@ func scanPayment(row scanner) (*domain.Payment, error) {
 		return nil, err
 	}
 	p.Action = domain.PaymentAction(a)
+	p.LinkID = linkID.String
 	var pending []pendingRefundJSON
 	if err := json.Unmarshal(refunds, &pending); err != nil {
 		return nil, err

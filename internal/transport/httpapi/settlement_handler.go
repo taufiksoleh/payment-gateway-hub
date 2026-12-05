@@ -316,7 +316,7 @@ func (h *handlers) reconciliationReport(w http.ResponseWriter, r *http.Request) 
 		Paid:    paidResponse{Count: rep.PaidCount, Amount: rep.PaidAmount},
 		Settled: totalsResponse(rep.Settled), Refunds: totalsResponse(rep.Refunds), Other: totalsResponse(rep.Other),
 	}
-	out.Unsettled.Count, out.Unsettled.Payments = rep.UnsettledCount, mapSlice(rep.Unsettled, dto.FromPayment)
+	out.Unsettled.Count, out.Unsettled.Payments = rep.UnsettledCount, mapSlice(rep.Unsettled, h.paymentJSON)
 	out.Unmatched.Count, out.Unmatched.Lines = rep.UnmatchedCount, mapSlice(rep.Unmatched, toLineResponse)
 	out.Mismatched.Count = rep.MismatchedCount
 	out.Mismatched.Lines = mapSlice(rep.Mismatched, func(m usecase.Mismatch) mismatchResponse {

@@ -154,3 +154,7 @@ func (s *MerchantService) SaveRouting(ctx context.Context, merchantID string, r 
 	}
 	return r, nil
 }
+
+func (s *MerchantService) Merchant(ctx context.Context, merchantID string) (*domain.Merchant, error) {
+	return s.merchants.FindByID(ctx, merchantID)
+}

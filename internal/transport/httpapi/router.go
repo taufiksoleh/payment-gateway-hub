@@ -25,6 +25,8 @@ type PaymentUsecase interface {
 	Refund(ctx context.Context, merchantID, paymentID string, in usecase.RefundInput) (*domain.Payment, error)
 	HandleWebhook(ctx context.Context, provider domain.Provider, merchantID string, req gateway.WebhookRequest) error
 	ProviderHealth() []circuit.Status[usecase.ProviderKey]
+	ByStatusToken(ctx context.Context, token string) (*domain.Payment, error)
+	StatusURL(p *domain.Payment) string
 }
 
 type MerchantUsecase interface {
@@ -40,6 +42,17 @@ type MerchantUsecase interface {
 	UpdateSettings(ctx context.Context, merchantID string, in usecase.MerchantSettings) (*domain.Merchant, error)
 	Routing(ctx context.Context, merchantID string) (domain.Routing, error)
 	SaveRouting(ctx context.Context, merchantID string, r domain.Routing) (domain.Routing, error)
+	Merchant(ctx context.Context, merchantID string) (*domain.Merchant, error)
+}
+
+type LinkUsecase interface {
+	Create(ctx context.Context, merchantID string, in usecase.CreateLinkInput) (*domain.PaymentLink, error)
+	Get(ctx context.Context, merchantID, linkID string) (*domain.PaymentLink, error)
+	List(ctx context.Context, merchantID string, limit int, cursor string) (*usecase.LinkPage, error)
+	Deactivate(ctx context.Context, merchantID, linkID string) (*domain.PaymentLink, error)
+	URL(l *domain.PaymentLink) string
+	Checkout(ctx context.Context, linkID string) (*usecase.Checkout, error)
+	Pay(ctx context.Context, linkID string, in usecase.PayInput) (*domain.Payment, error)
 }
 
 type ReconciliationUsecase interface {
@@ -60,6 +73,7 @@ type Deps struct {
 	Merchants      MerchantUsecase
 	Webhooks       WebhookUsecase
 	Reconciliation ReconciliationUsecase
+	Links          LinkUsecase
 	Providers      []domain.Provider
 	AdminToken     string
 	Idempotency    idempotency.Store
@@ -72,7 +86,7 @@ type Deps struct {
 }
 
 func NewRouter(d Deps) http.Handler {
-	h := &handlers{payments: d.Payments, merchants: d.Merchants, webhooks: d.Webhooks, reconciliation: d.Reconciliation, providers: d.Providers}
+	h := &handlers{payments: d.Payments, merchants: d.Merchants, webhooks: d.Webhooks, reconciliation: d.Reconciliation, links: d.Links, providers: d.Providers}
 	ip := clientIP(d.RateLimits.TrustProxy)
 	perIP := rateLimit(d.RateLimits.PerIP, "ip", ip)
 	perMerchant := rateLimit(d.RateLimits.PerMerchant, "merchant", merchantKey)
@@ -118,6 +132,17 @@ func NewRouter(d Deps) http.Handler {
 	mux.Handle("POST /v1/payments/{id}/sync", merchant(h.syncPayment))
 	mux.Handle("POST /v1/payments/{id}/refunds", merchantIdem(h.refundPayment))
 
+	mux.Handle("POST /v1/payment-links", merchant(h.createLink))
+	mux.Handle("GET /v1/payment-links", merchant(h.listLinks))
+	mux.Handle("GET /v1/payment-links/{id}", merchant(h.getLink))
+	mux.Handle("POST /v1/payment-links/{id}/deactivate", merchant(h.deactivateLink))
+
+	// Customer pages, opened by shoppers rather than merchants.
+	mux.Handle("GET /pay/{id}", public(h.checkoutPage))
+	mux.Handle("POST /pay/{id}", public(h.submitCheckout))
+	mux.Handle("GET /status/{token}", public(h.paymentStatusPage))
+	mux.Handle("GET /status/{token}/qr.png", public(h.paymentQR))
+
 	mux.Handle("POST /v1/settlements/imports", merchant(h.importSettlements))
 	mux.Handle("GET /v1/settlements/lines", merchant(h.listSettlementLines))
 	mux.Handle("GET /v1/settlements/lines/export", merchant(h.exportSettlementLines))
@@ -143,6 +168,7 @@ type handlers struct {
 	merchants      MerchantUsecase
 	webhooks       WebhookUsecase
 	reconciliation ReconciliationUsecase
+	links          LinkUsecase
 	providers      []domain.Provider
 }
 

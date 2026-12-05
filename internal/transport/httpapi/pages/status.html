@@ -1,0 +1,23 @@
+{{template "head" .}}
+<div class="card">
+  <div class="muted">{{.MerchantName}}</div>
+  <h1>{{if .P.Description}}{{.P.Description}}{{else}}Pembayaran {{.P.OrderID}}{{end}}</h1>
+  <div class="amount">{{rupiah .P.Amount}}</div>
+  <p>Status: <span class="status {{.P.Status}}">{{statusName .P.Status}}</span></p>
+  {{if eq (print .P.Status) "pending"}}
+    {{with .P.Action}}
+      {{if .BillerCode}}<div class="muted">Kode perusahaan (Mandiri)</div><div class="code">{{.BillerCode}}</div>{{end}}
+      {{if .VirtualAccountNumber}}<div class="muted">{{if .BillerCode}}Kode bayar{{else}}Nomor virtual account{{end}} ({{channelName $.Channel}})</div><div class="code">{{.VirtualAccountNumber}}</div>{{end}}
+      {{if .QRString}}<div class="muted">Pindai dengan aplikasi bank atau e-wallet</div><img class="qr" src="/status/{{$.Token}}/qr.png" alt="Kode QRIS">
+      {{else if .QRImageURL}}<img class="qr" src="{{.QRImageURL}}" alt="Kode QRIS">{{end}}
+      {{if .PaymentCode}}<div class="muted">Kode pembayaran ({{channelName $.Channel}})</div><div class="code">{{.PaymentCode}}</div>{{end}}
+      {{if .DeepLinkURL}}<a class="button" href="{{.DeepLinkURL}}">Buka aplikasi</a>{{end}}
+      {{if .RedirectURL}}<a class="button" href="{{.RedirectURL}}">Lanjutkan pembayaran</a>{{end}}
+    {{end}}
+    <dl>{{if not .P.ExpiresAt.IsZero}}<dt>Bayar sebelum</dt><dd>{{wib .P.ExpiresAt}}</dd>{{end}}</dl>
+    <p class="muted">Halaman ini diperbarui otomatis.</p>
+  {{else if .P.PaidAt}}
+    <dl><dt>Dibayar</dt><dd>{{wib .P.PaidAt}}</dd><dt>Nomor pesanan</dt><dd>{{.P.OrderID}}</dd></dl>
+  {{end}}
+</div>
+{{template "foot"}}

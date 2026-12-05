@@ -108,6 +108,12 @@ type Payment struct {
 	PendingRefundAmount int64           // sum reserved by refunds in flight at the provider
 	PendingRefunds      []PendingRefund // those refunds; empty for reservations made before refunds had ids
 
+	// LinkID is the payment link the customer paid through, if any.
+	LinkID string
+	// StatusToken opens the customer's status page; it is a secret like a
+	// password reset link. Empty for payments made before status pages.
+	StatusToken string
+
 	// ProviderAttempts lists providers that failed before Provider accepted
 	// the payment (failover). Empty when the first provider succeeded.
 	ProviderAttempts []ProviderAttempt
@@ -149,6 +155,8 @@ type PendingRefund struct {
 
 type NewPaymentParams struct {
 	ID          string
+	StatusToken string
+	LinkID      string
 	MerchantID  string
 	OrderID     string
 	Provider    Provider
@@ -192,6 +200,8 @@ func NewPayment(p NewPaymentParams, now time.Time) (*Payment, error) {
 
 	return &Payment{
 		ID:          p.ID,
+		StatusToken: p.StatusToken,
+		LinkID:      p.LinkID,
 		MerchantID:  p.MerchantID,
 		OrderID:     p.OrderID,
 		Provider:    p.Provider,

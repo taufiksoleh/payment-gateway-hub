@@ -1,0 +1,23 @@
+{{template "head" .}}
+<div class="card">
+  <div class="muted">{{.MerchantName}}</div>
+  <h1>{{.Link.Description}}</h1>
+  {{if .Link.Amount}}<div class="amount">{{rupiah .Link.Amount}}</div>{{end}}
+  {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+  <form method="post" action="/pay/{{.Link.ID}}">
+    {{if not .Link.Amount}}
+    <label>Jumlah (Rp)<input type="number" name="amount" min="{{.MinAmount}}" max="{{.MaxAmount}}" step="1" required value="{{.Form.Amount}}"></label>
+    {{end}}
+    <fieldset>
+      <legend>Metode pembayaran</legend>
+      {{range $i, $c := .Link.Channels}}
+      <label class="opt"><input type="radio" name="channel" value="{{$c.Method}}:{{$c.Channel}}" required {{if eq $.Form.Channel (printf "%s:%s" $c.Method $c.Channel)}}checked{{end}}> {{channelName $c}}</label>
+      {{end}}
+    </fieldset>
+    <label>Nama<input type="text" name="name" autocomplete="name" maxlength="100" value="{{.Form.Name}}"></label>
+    <label>Email<input type="email" name="email" autocomplete="email" maxlength="100" value="{{.Form.Email}}"></label>
+    <label>Nomor HP <span class="muted">(wajib untuk OVO)</span><input type="tel" name="phone" autocomplete="tel" maxlength="20" value="{{.Form.Phone}}"></label>
+    <button type="submit">Bayar</button>
+  </form>
+</div>
+{{template "foot"}}

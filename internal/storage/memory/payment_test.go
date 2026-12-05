@@ -27,3 +27,8 @@ func TestSettlementContract(t *testing.T) {
 	payments := memory.NewPaymentRepo(nil)
 	storagetest.RunSettlementContract(t, payments, memory.NewSettlementRepo(payments), "mch_a", "s_")
 }
+
+func TestLinkContract(t *testing.T) {
+	payments := memory.NewPaymentRepo(nil)
+	storagetest.RunLinkContract(t, memory.NewLinkRepo(payments), payments, "mch_a", "l_")
+}

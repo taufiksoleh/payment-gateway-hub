@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -15,6 +16,7 @@ import (
 // var name and default are noted per field.
 type Config struct {
 	HTTPAddr        string        // HTTP_ADDR, ":8080"
+	PublicURL       string        // PUBLIC_URL, "http://localhost:8080": the hub as customers reach it
 	MetricsAddr     string        // METRICS_ADDR, ":9090"; "off" disables
 	DatabaseURL     string        // DATABASE_URL, empty selects in-memory storage
 	DBMaxOpenConns  int           // DB_MAX_OPEN_CONNS, 20
@@ -46,6 +48,7 @@ type Config struct {
 func Load() (Config, error) {
 	cfg := Config{
 		HTTPAddr:      getEnv("HTTP_ADDR", ":8080"),
+		PublicURL:     getEnv("PUBLIC_URL", "http://localhost:8080"),
 		MetricsAddr:   getEnv("METRICS_ADDR", ":9090"),
 		DatabaseURL:   os.Getenv("DATABASE_URL"),
 		EncryptionKey: os.Getenv("ENCRYPTION_KEY"),
@@ -86,6 +89,9 @@ func Load() (Config, error) {
 		errs = append(errs, fmt.Errorf("TRUST_PROXY: %w", err))
 	}
 
+	if u, err := url.Parse(cfg.PublicURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.Path != "" && u.Path != "/" {
+		errs = append(errs, fmt.Errorf("PUBLIC_URL: must be an http(s) origin such as https://pay.example.com, got %q", cfg.PublicURL))
+	}
 	if cfg.EncryptionKey == "" {
 		errs = append(errs, errors.New("ENCRYPTION_KEY is required (generate with: openssl rand -base64 32)"))
 	}

@@ -53,6 +53,7 @@ services:
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:-ZGV2LW9ubHktZW5jcnlwdGlvbi1rZXktMzJieXRlcyE=}
       ADMIN_TOKEN: ${ADMIN_TOKEN:-dev-admin-token}
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
       MIDTRANS_SANDBOX_URL: ${MIDTRANS_SANDBOX_URL:-http://mock-midtrans:8081}
       XENDIT_BASE_URL: ${XENDIT_BASE_URL:-}
       DOKU_SANDBOX_URL: ${DOKU_SANDBOX_URL:-}

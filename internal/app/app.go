@@ -83,13 +83,14 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	health := circuit.New[usecase.ProviderKey](cfg.ProviderFailureThreshold, cfg.ProviderCooldown)
 	m.WatchProviderHealth(health, time.Now)
 	a.payments = usecase.NewPaymentService(usecase.PaymentServiceDeps{
-		Payments: m.Payments(repos.payments),
-		Claims:   repos.orderClaims,
-		Creds:    repos.creds,
-		Gateways: gateways,
-		Routing:  repos.routing,
-		Health:   health,
-		Logger:   log,
+		Payments:  m.Payments(repos.payments),
+		Claims:    repos.orderClaims,
+		Creds:     repos.creds,
+		Gateways:  gateways,
+		Routing:   repos.routing,
+		Health:    health,
+		PublicURL: cfg.PublicURL,
+		Logger:    log,
 	})
 
 	router := httpapi.NewRouter(httpapi.Deps{
@@ -102,6 +103,9 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 			Routing:   repos.routing,
 		}),
 		Webhooks: usecase.NewWebhookService(repos.webhooks),
+		Links: usecase.NewLinkService(usecase.LinkServiceDeps{
+			Links: repos.links, Merchants: repos.merchants, Payments: a.payments, Gateways: gateways, PublicURL: cfg.PublicURL,
+		}),
 		Reconciliation: usecase.NewReconciliationService(usecase.ReconciliationServiceDeps{
 			Payments: repos.payments, Settlements: repos.settlements, Gateways: gateways,
 		}),
@@ -135,6 +139,7 @@ type repositories struct {
 	orderClaims usecase.OrderClaims
 	routing     usecase.RoutingRepository
 	settlements usecase.SettlementRepository
+	links       usecase.LinkRepository
 	merchants   usecase.MerchantRepository
 	apiKeys     usecase.APIKeyRepository
 	creds       usecase.CredentialRepository
@@ -151,6 +156,7 @@ func (a *App) openStorage(ctx context.Context) (*repositories, error) {
 		return &repositories{
 			payments:    payments,
 			settlements: memory.NewSettlementRepo(payments),
+			links:       memory.NewLinkRepo(payments),
 			orderClaims: memory.NewOrderClaims(),
 			routing:     memory.NewRoutingRepo(),
 			merchants:   memory.NewMerchantRepo(),
@@ -185,6 +191,7 @@ func (a *App) openStorage(ctx context.Context) (*repositories, error) {
 		orderClaims: postgres.NewOrderClaims(db),
 		routing:     postgres.NewRoutingRepo(db),
 		settlements: postgres.NewSettlementRepo(db),
+		links:       postgres.NewLinkRepo(db),
 		merchants:   postgres.NewMerchantRepo(db),
 		apiKeys:     postgres.NewAPIKeyRepo(db),
 		creds:       postgres.NewCredentialRepo(db, cipher),

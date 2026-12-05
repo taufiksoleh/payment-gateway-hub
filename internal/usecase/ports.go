@@ -20,6 +20,7 @@ type PaymentRepository interface {
 	Update(ctx context.Context, p *domain.Payment) error
 	FindByID(ctx context.Context, id string) (*domain.Payment, error)
 	FindByOrderID(ctx context.Context, merchantID, orderID string) (*domain.Payment, error)
+	FindByStatusToken(ctx context.Context, token string) (*domain.Payment, error)
 	// List returns matches ordered by (created_at, id) descending.
 	List(ctx context.Context, merchantID string, f PaymentFilter) ([]domain.Payment, error)
 	// FindByReferences returns the merchant's payments at provider whose id is
@@ -46,6 +47,7 @@ type PaymentFilter struct {
 	Provider    domain.Provider
 	Method      domain.Method
 	OrderID     string
+	LinkID      string
 	CreatedFrom time.Time // inclusive
 	CreatedTo   time.Time // exclusive
 	Limit       int
@@ -140,6 +142,17 @@ type SettlementAggregate struct {
 	PaidAmount int64
 	Unsettled  int64
 	Groups     []SettlementGroup
+}
+
+// LinkRepository stores payment links. Payments and PaidAt are derived from
+// the link's payments when a link is read.
+type LinkRepository interface {
+	Create(ctx context.Context, l *domain.PaymentLink) error
+	FindByID(ctx context.Context, id string) (*domain.PaymentLink, error)
+	// List returns links ordered by (created_at, id) descending.
+	List(ctx context.Context, merchantID string, limit int, cursor string) ([]domain.PaymentLink, error)
+	// Deactivate returns domain.ErrNotFound for another merchant's link.
+	Deactivate(ctx context.Context, merchantID, id string, at time.Time) error
 }
 
 // RoutingRepository stores each merchant's routing rules.
