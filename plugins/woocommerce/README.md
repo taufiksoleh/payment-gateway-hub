@@ -18,6 +18,8 @@ The shop's currency must be IDR.
 
 ## How it works
 
+- Works with both the block checkout (WooCommerce's default) and the
+  classic `[woocommerce_checkout]` shortcode, and with HPOS order storage.
 - At checkout the customer picks a channel; the plugin creates a hub payment
   with order id `WC-<order id>-<channel hash>` and sends the customer to the
   hub's status page (VA number, QRIS code), or to the e-wallet's page. The
@@ -33,5 +35,6 @@ The shop's currency must be IDR.
 ## Status
 
 Tested with WooCommerce stand-ins and against a running hub
-(`php tests/run.php`, in CI), but not yet in a live WordPress install.
-Please report problems.
+(`php tests/run.php`, in CI), and by hand in WordPress 6 with WooCommerce
+11.3 (PHP 8.3): block and classic checkout, the paid and expired webhooks,
+and a partial refund. Please report problems.
