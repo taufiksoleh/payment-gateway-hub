@@ -118,6 +118,7 @@ The hub's error codes point at the cause:
 > **Status:** the adapters follow each provider's documentation and are
 > tested against recorded responses. Each one's create and status calls
 > have reached the live sandboxes with invalid keys and got a clean
-> credentials error back, so hosts and paths are right. The project hasn't
-> yet run `make sandbox-test` with real accounts. If a real sandbox rejects a
-> field, please open an issue with the provider's error message.
+> credentials error back, so hosts and paths are right. DOKU has also passed
+> `make sandbox-test` with a real sandbox account; the other six haven't been
+> run with real accounts yet. If a real sandbox rejects a field, please open
+> an issue with the provider's error message.

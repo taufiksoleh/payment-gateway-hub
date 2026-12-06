@@ -107,6 +107,10 @@ for the status of the order.
 | `EXPIRED` | `expired` |
 | anything else (`PENDING`, …) | `pending` |
 
+Until the customer opens the payment page, DOKU doesn't know the order and
+its status API answers 404 "Invoice Number or Req ID not found". The hub
+reads that as `pending`.
+
 ## Going live
 
 1. In your **production** DOKU account, copy the production Client ID and

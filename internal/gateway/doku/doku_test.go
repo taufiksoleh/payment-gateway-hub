@@ -96,3 +96,30 @@ func TestDoesNotSupportRefunds(t *testing.T) {
 		t.Fatal("doku adapter should not implement Refunder")
 	}
 }
+
+// DOKU's sandbox answers 404 for a checkout the customer hasn't opened yet,
+// then PENDING once a channel is chosen.
+func TestGetStatus_NotOpenedYetIsPending(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/orders/v1/status/pay_1" {
+			t.Errorf("path %s", r.URL.Path)
+		}
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = io.WriteString(w, `{"error":{"message":"Invoice Number or Req ID not found"}}`)
+	}))
+	defer srv.Close()
+	g := doku.New(doku.Options{Endpoints: gateway.Endpoints{Sandbox: srv.URL}})
+	st, err := g.GetStatus(context.Background(), cred, gateway.PaymentRef{PaymentID: "pay_1", ProviderRef: "tok-1"})
+	if err != nil || st.Status != domain.StatusPending || st.ProviderRef != "tok-1" {
+		t.Fatalf("status = %+v, err = %v", st, err)
+	}
+
+	unauthorized := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer unauthorized.Close()
+	g = doku.New(doku.Options{Endpoints: gateway.Endpoints{Sandbox: unauthorized.URL}})
+	if _, err := g.GetStatus(context.Background(), cred, gateway.PaymentRef{PaymentID: "pay_1"}); !errors.Is(err, domain.ErrProvider) {
+		t.Fatalf("401 should stay an error: %v", err)
+	}
+}

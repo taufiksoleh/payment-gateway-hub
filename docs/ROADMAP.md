@@ -50,7 +50,7 @@ Built in November 2026. One item still needs people with vendor accounts.
 
 | Item | Status |
 |---|---|
-| Sandbox checks for every adapter | `make sandbox-test` built for all seven vendors. In December 2026 every adapter's create and status calls were sent to the live sandboxes with deliberately invalid keys: all seven hosts and paths answered with a clean credentials error (this caught Faspay answering with an empty body; fixed). **A full paid-payment run still needs real sandbox accounts**, which only a merchant can open |
+| Sandbox checks for every adapter | `make sandbox-test` built for all seven vendors. In December 2026 every adapter's create and status calls were sent to the live sandboxes with deliberately invalid keys: all seven hosts and paths answered with a clean credentials error (this caught Faspay answering with an empty body; fixed). DOKU then passed `make sandbox-test` with a real sandbox account: create works, and the run caught DOKU answering 404 for a checkout nobody has opened yet (now read as `pending`; fixed). **Still open:** the other six vendors with real keys, and a paid run through DOKU's back-office simulator |
 | `failure_reason` from provider responses | Done: Midtrans and Xendit codes mapped onto shared reasons |
 | Background refund reconciliation | Done: a refund whose answer was lost stays reserved and is resent with the same refund id until the vendor accepts it |
 | Require `Idempotency-Key` per merchant | Done: `PATCH /v1/settings` |

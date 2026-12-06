@@ -10,6 +10,7 @@ package doku
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"time"
@@ -87,6 +88,12 @@ func (g *Gateway) GetStatus(ctx context.Context, cred domain.GatewayCredential, 
 	var res statusResponse
 	path := statusPath + url.PathEscape(ref.PaymentID)
 	if err := g.call(ctx, cred, http.MethodGet, path, id.New("req"), nil, &res); err != nil {
+		// DOKU only knows the order once the customer opens the checkout
+		// page; until then it answers 404 "Invoice Number or Req ID not found".
+		var pe *gateway.ProviderError
+		if errors.As(err, &pe) && pe.StatusCode == http.StatusNotFound {
+			return &gateway.StatusResult{ProviderRef: ref.ProviderRef, Status: domain.StatusPending}, nil
+		}
 		return nil, err
 	}
 	status := mapStatus(res.Transaction.Status)
